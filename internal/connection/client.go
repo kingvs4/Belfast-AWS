@@ -1,0 +1,351 @@
+package connection
+
+import (
+	"errors"
+	"fmt"
+	"net"
+	"sync"
+	"sync/atomic"
+
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
+	queue "gopkg.in/eapache/queue.v1"
+
+	"github.com/ggmolly/belfast/internal/logger"
+	"github.com/ggmolly/belfast/internal/protobuf"
+	"github.com/ggmolly/belfast/internal/protocol"
+)
+
+const (
+	packetQueueSize = 512
+	packetPoolSize  = 128
+)
+
+var (
+	errClientClosed = errors.New("client is closed")
+	errQueueFull    = errors.New("client queue is full")
+
+	nextClientID atomic.Uint64
+)
+
+type clientMetrics struct {
+	queueMax      int // guarded by queueMu
+	queueBlocks   uint64
+	handlerErrors atomic.Uint64
+	writeErrors   atomic.Uint64
+	packets       atomic.Uint64
+}
+
+type Client struct {
+	ID   uint64
+	IP   net.IP
+	Port int
+
+	// Session, set by the game server login (CS_10022). Only touched by
+	// handlers, which run one at a time per client.
+	AccountID   uint32
+	CommanderID uint32 // 0 until the account has a commander
+
+	conn   net.Conn
+	server *Server
+
+	// Replies are buffered until the current packet has been handled, then
+	// flushed. Pushes wait in pushBuffer for the next Send (or the end of the
+	// packet), the ones meant to follow the reply in trailBuffer.
+	writeMu     sync.Mutex
+	writeBuffer []byte
+	pushBuffer  []byte
+	trailBuffer []byte
+	packetIndex int // index of the packet being handled, echoed in replies
+
+	packetQueue  *queue.Queue
+	queueMu      sync.Mutex
+	queueCond    *sync.Cond
+	packetPool   chan []byte
+	closed       bool
+	closeHooks   []func() // guarded by queueMu, run once closed
+	closeOnce    sync.Once
+	dispatchOnce sync.Once
+	metrics      clientMetrics
+}
+
+func newClient(conn net.Conn, server *Server) *Client {
+	addr := conn.RemoteAddr().(*net.TCPAddr)
+	client := &Client{
+		ID:          nextClientID.Add(1),
+		IP:          addr.IP,
+		Port:        addr.Port,
+		conn:        conn,
+		server:      server,
+		packetQueue: queue.New(),
+		packetPool:  make(chan []byte, packetPoolSize),
+	}
+	client.queueCond = sync.NewCond(&client.queueMu)
+	return client
+}
+
+// Send buffers a server message, its packet id is taken from the message
+// name (SC_<id>). The pushes queued so far go out before it. Required fields
+// left unset are sent as their zero value (protocol.FillRequired), so a
+// message only spells out the fields that carry meaning.
+func (client *Client) Send(msg proto.Message) error {
+	client.logRefusal(msg)
+	return client.buffer(msg, &client.writeBuffer)
+}
+
+// logRefusal logs a reply whose result isn't 0: the client shows it as an
+// error_message tip ("Invalid Input." for 1), so it's worth knowing which
+// request got it.
+func (client *Client) logRefusal(msg proto.Message) {
+	reflect := msg.ProtoReflect()
+	field := reflect.Descriptor().Fields().ByName("result")
+	if field == nil || field.Kind() != protoreflect.Uint32Kind || reflect.Get(field).Uint() == 0 {
+		return
+	}
+	id, _ := protocol.ServerPacketID(msg)
+	logger.WithFields("Client",
+		logger.FieldValue("reply", id),
+		logger.FieldValue("result", reflect.Get(field).Uint()),
+		logger.FieldValue("commander", client.CommanderID),
+	).Warn("request refused")
+}
+
+// Push queues a message caused by the request being handled (task progress,
+// archive updates, new ships...): it goes out ahead of the next Send, the
+// reply, or once the request is handled if there is none.
+func (client *Client) Push(msg proto.Message) error {
+	return client.buffer(msg, &client.pushBuffer)
+}
+
+// PushAfterReply queues a message that goes out after everything the request
+// being handled sends, for the few the client expects behind the reply.
+func (client *Client) PushAfterReply(msg proto.Message) error {
+	return client.buffer(msg, &client.trailBuffer)
+}
+
+// buffer frames msg into dst; a reply (dst is writeBuffer) takes the queued
+// pushes along first.
+func (client *Client) buffer(msg proto.Message, dst *[]byte) error {
+	id, err := protocol.ServerPacketID(msg)
+	if err != nil {
+		return err
+	}
+	payload, err := proto.Marshal(protocol.FillRequired(msg))
+	if err != nil {
+		return fmt.Errorf("SC_%d: %w", id, err)
+	}
+	client.writeMu.Lock()
+	if dst == &client.writeBuffer {
+		client.writeBuffer = append(client.writeBuffer, client.pushBuffer...)
+		client.pushBuffer = client.pushBuffer[:0]
+	}
+	*dst = protocol.AppendFrame(*dst, id, client.packetIndex, payload)
+	client.writeMu.Unlock()
+	logger.LogEvent("Connection", "Send", fmt.Sprintf("SC_%d - %d bytes buffered", id, len(payload)), logger.LOG_LEVEL_DEBUG)
+	return nil
+}
+
+// Disconnect buffers SC_10999 (disconnected from server), reasons are defined in consts/disconnect_reasons.go
+func (client *Client) Disconnect(reason uint8) error {
+	return client.Send(&protobuf.SC_10999{
+		Reason: proto.Uint32(uint32(reason)),
+	})
+}
+
+// flush writes the buffered replies to the socket, then the pushes left.
+func (client *Client) flush() error {
+	client.writeMu.Lock()
+	defer client.writeMu.Unlock()
+	client.writeBuffer = append(append(client.writeBuffer, client.pushBuffer...), client.trailBuffer...)
+	client.pushBuffer, client.trailBuffer = client.pushBuffer[:0], client.trailBuffer[:0]
+	if len(client.writeBuffer) == 0 {
+		return nil
+	}
+	_, err := client.conn.Write(client.writeBuffer)
+	client.writeBuffer = client.writeBuffer[:0]
+	if err != nil {
+		client.metrics.writeErrors.Add(1)
+		return err
+	}
+	return nil
+}
+
+func (client *Client) Close() {
+	client.closeWithError(nil)
+}
+
+func (client *Client) closeWithError(err error) {
+	client.closeOnce.Do(func() {
+		client.queueMu.Lock()
+		client.closed = true
+		hooks := client.closeHooks
+		client.closeHooks = nil
+		client.queueCond.Broadcast()
+		client.queueMu.Unlock()
+		if err != nil && !isClosedConnError(err) {
+			logger.LogEvent("Client", "Close", fmt.Sprintf("%s:%d -> %v", client.IP, client.Port, err), logger.LOG_LEVEL_ERROR)
+		}
+		_ = client.conn.Close()
+		client.logMetrics()
+		for _, hook := range hooks {
+			hook()
+		}
+	})
+}
+
+// OnClose runs fn once the connection is closed, right away if it already is.
+func (client *Client) OnClose(fn func()) {
+	client.queueMu.Lock()
+	if !client.closed {
+		client.closeHooks = append(client.closeHooks, fn)
+		client.queueMu.Unlock()
+		return
+	}
+	client.queueMu.Unlock()
+	fn()
+}
+
+// Run queues fn on the client's dispatcher: it runs between two packets, like
+// a handler, and what it sends (client.Push) is flushed right after. It is how
+// another client's request reaches this one (a friend request, a private
+// message). It fails without waiting when the client is closed or its queue
+// is full.
+func (client *Client) Run(fn func(client *Client) error) error {
+	client.queueMu.Lock()
+	defer client.queueMu.Unlock()
+	if client.closed {
+		return errClientClosed
+	}
+	if client.packetQueue.Length() >= packetQueueSize {
+		return errQueueFull
+	}
+	client.packetQueue.Add(fn)
+	client.queueCond.Signal()
+	return nil
+}
+
+func (client *Client) isClosed() bool {
+	client.queueMu.Lock()
+	defer client.queueMu.Unlock()
+	return client.closed
+}
+
+func (client *Client) logMetrics() {
+	client.queueMu.Lock()
+	queueMax := client.metrics.queueMax
+	queueBlocks := client.metrics.queueBlocks
+	client.queueMu.Unlock()
+	logger.LogEvent("Metrics", "ClientStats", fmt.Sprintf("%s:%d queueMax=%d queueBlocks=%d handlerErrors=%d writeErrors=%d packets=%d",
+		client.IP, client.Port, queueMax, queueBlocks,
+		client.metrics.handlerErrors.Load(), client.metrics.writeErrors.Load(), client.metrics.packets.Load()), logger.LOG_LEVEL_INFO)
+}
+
+func (client *Client) startDispatcher() {
+	client.dispatchOnce.Do(func() {
+		go client.dispatchLoop()
+	})
+}
+
+func (client *Client) enqueuePacket(packet []byte) error {
+	client.queueMu.Lock()
+	defer client.queueMu.Unlock()
+	for client.packetQueue.Length() >= packetQueueSize && !client.closed {
+		client.metrics.queueBlocks++
+		logger.LogEvent("Metrics", "QueueBlock", fmt.Sprintf("%s:%d depth=%d", client.IP, client.Port, client.packetQueue.Length()), logger.LOG_LEVEL_DEBUG)
+		client.queueCond.Wait()
+	}
+	if client.closed {
+		return errClientClosed
+	}
+	client.packetQueue.Add(packet)
+	depth := client.packetQueue.Length()
+	if depth > client.metrics.queueMax {
+		client.metrics.queueMax = depth
+		logger.LogEvent("Metrics", "QueueDepth", fmt.Sprintf("%s:%d depth=%d", client.IP, client.Port, depth), logger.LOG_LEVEL_DEBUG)
+	}
+	client.queueCond.Signal()
+	return nil
+}
+
+func (client *Client) dispatchLoop() {
+	for {
+		client.queueMu.Lock()
+		for client.packetQueue.Length() == 0 && !client.closed {
+			client.queueCond.Wait()
+		}
+		if client.closed {
+			client.drainQueueLocked()
+			client.queueMu.Unlock()
+			return
+		}
+		item := client.packetQueue.Remove()
+		client.queueCond.Signal()
+		client.queueMu.Unlock()
+
+		var err error
+		switch item := item.(type) {
+		case []byte:
+			client.metrics.packets.Add(1)
+			err = client.handlePacket(item)
+			client.releasePacketBuffer(item)
+		case func(*Client) error:
+			err = client.runQueued(item)
+		}
+		if err != nil {
+			client.closeWithError(err)
+			return
+		}
+	}
+}
+
+// handlePacket runs the dispatcher on a complete frame and flushes its replies.
+func (client *Client) handlePacket(packet []byte) error {
+	header := protocol.ParseHeader(packet)
+	client.writeMu.Lock()
+	client.packetIndex = header.Index
+	client.writeMu.Unlock()
+	if err := client.server.dispatcher(client, header.ID, packet[protocol.HeaderSize:]); err != nil {
+		client.metrics.handlerErrors.Add(1)
+		return err
+	}
+	return client.flush()
+}
+
+// runQueued runs a function queued by Run and flushes what it sent. Its
+// pushes carry index 0: they answer no request.
+func (client *Client) runQueued(fn func(*Client) error) error {
+	client.writeMu.Lock()
+	client.packetIndex = 0
+	client.writeMu.Unlock()
+	if err := fn(client); err != nil {
+		client.metrics.handlerErrors.Add(1)
+		return err
+	}
+	return client.flush()
+}
+
+func (client *Client) acquirePacketBuffer(size int) []byte {
+	select {
+	case buf := <-client.packetPool:
+		if cap(buf) >= size {
+			return buf[:size]
+		}
+	default:
+	}
+	return make([]byte, size)
+}
+
+func (client *Client) releasePacketBuffer(buffer []byte) {
+	select {
+	case client.packetPool <- buffer[:0]:
+	default:
+	}
+}
+
+func (client *Client) drainQueueLocked() {
+	for client.packetQueue.Length() > 0 {
+		if packet, ok := client.packetQueue.Remove().([]byte); ok {
+			client.releasePacketBuffer(packet)
+		}
+	}
+}

@@ -1,0 +1,40 @@
+# Represents game's update hashes
+.cached_hashes
+
+# Secrets
+.env
+config.toml
+config.local.toml
+
+# Random stuff that isn't needed in the repo
+*_old
+*.pcap*
+dump
+.vscode
+
+# Compiled binaries
+/belfast
+/belfast.exe
+
+# This folder contains raw protobuf messages, they're not needed in the repo
+# and will be moved later to another location
+packets/protobuf_src
+internal/proto
+internal/tools
+wg/
+.direnv/
+
+# Node stuff
+web/src/node_modules
+web/src/package-lock.json
+AzurLane*
+.cache/
+
+# The back-office build, embedded at go build time (make admin)
+admin/node_modules
+internal/admin/dist/*
+!internal/admin/dist/.gitkeep
+
+# Server state the back-office writes into the data dir
+data/*/server/exchange_codes.json
+data/*/server/.*
