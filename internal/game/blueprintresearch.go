@@ -218,6 +218,7 @@ func (game *Game) handleStartBlueprint(client *connection.Client, req *protobuf.
 			return err
 		}
 		state.ColdTime = now.Add(blueprintColdTime).Unix()
+		tx.event(TaskEvent{SubType: 210, Count: 1})
 		return tx.saveBlueprintState(state)
 	})
 	if err != nil && !refused(err) {
@@ -261,6 +262,8 @@ func (tx *Tx) buildBlueprintShip(config blueprintConfig, row db.CommanderBluepri
 		return nil, err
 	}
 	row.ShipID, row.Duration = ship.GetId(), 0
+	tx.event(TaskEvent{SubType: TaskSubResearchShipOwned, Target: config.ID, Count: 1})
+	tx.event(TaskEvent{SubType: 211, Count: 1})
 	return ship, tx.saveBlueprint(row)
 }
 
@@ -410,6 +413,9 @@ func (tx *Tx) developBlueprint(shipID, count uint32, fateNeed bool, pay func(con
 	}
 	if err := tx.DeleteShipStrengths(tx.ctx, ship.ID); err != nil {
 		return err
+	}
+	if after.level > before.level {
+		tx.event(TaskEvent{SubType: 212, Count: uint32(after.level)})
 	}
 	return tx.SetShipStrength(tx.ctx, db.SetShipStrengthParams{ShipID: ship.ID, AttrID: after.stored(), Exp: after.exp})
 }

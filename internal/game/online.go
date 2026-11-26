@@ -39,6 +39,13 @@ func (game *Game) connect(ctx context.Context, client *connection.Client) error 
 	if known {
 		return nil
 	}
+	// A reconnect does not resume a client battle scene. Discard only pending
+	// battle receipts; already-spent assist attempts, damage, rewards and the
+	// chapter's saved fleets remain untouched. No refund or reward on disconnect.
+	if err := game.DB.InTx(ctx, func(q *db.Queries) error {
+		if err := q.DeleteCampaignBattleBeginning(ctx, id); err != nil { return err }
+		return q.ClearPendingWorldBossAssists(ctx, id)
+	}); err != nil { return err }
 	game.Live.Publish(live.Event{Kind: live.Online})
 	client.OnClose(func() { game.disconnect(client, id) })
 	if err := game.DB.SetLastOnline(ctx, db.SetLastOnlineParams{LastOnline: time.Now().Unix(), ID: id}); err != nil {

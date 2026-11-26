@@ -195,6 +195,9 @@ func (tx *Tx) buyMonthShopGoods(shopType, id, count uint32, now time.Time) ([]*p
 	if shopType == monthShopQuota {
 		return drops, nil
 	}
+	if shopType == monthShopCore {
+		tx.event(TaskEvent{SubType: 152, Count: count})
+	}
 	return drops, tx.AddMonthShopPurchase(tx.ctx, db.AddMonthShopPurchaseParams{CommanderID: tx.commanderID, GoodsID: id, Month: month, Count: count})
 }
 

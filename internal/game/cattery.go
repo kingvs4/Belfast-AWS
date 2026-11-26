@@ -323,6 +323,9 @@ func (game *Game) handleCatteryOp(client *connection.Client, req *protobuf.CS_25
 			homeExp := home.CleanExp
 			switch op {
 			case catteryClean:
+				if err := manualCleanDay(tx, now); err != nil {
+					return err
+				}
 				if flower := gamedata.IDs(home.Flower); len(flower) > 0 {
 					state.HomeClean += flower[0]
 				}

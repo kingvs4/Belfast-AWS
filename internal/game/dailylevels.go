@@ -221,10 +221,14 @@ func parseDailyAward(entry []json.RawMessage) (dailyAward, bool) {
 	if json.Unmarshal(entry[2], &text) != nil {
 		return award, false
 	}
-	if percent, ok := strings.CutSuffix(text, "%chance"); ok {
+	percent, chanceText := strings.CutSuffix(text, "%chance")
+	if !chanceText {
+		percent, chanceText = strings.CutSuffix(text, "%概率")
+	}
+	if chanceText {
 		chance, err := strconv.ParseUint(percent, 10, 32)
 		award.chance = uint32(chance)
-		return award, err == nil && chance > 0
+		return award, err == nil && chance > 0 && chance <= 100
 	}
 	low, high, isRange := strings.Cut(text, "~")
 	if !isRange {
@@ -460,6 +464,7 @@ func (game *Game) finishDaily(client *connection.Client, req *protobuf.CS_40003)
 	err = game.tx(ctx, client, func(tx *Tx) error {
 		tx.event(ships.events...)
 		tx.event(TaskEvent{SubType: TaskSubDailyStage, Target: stage.id, Count: 1})
+		tx.event(TaskEvent{SubType: TaskSubDailyChallenge, Count: 1})
 		if kills := uint32(len(req.GetKillIdList())); kills > 0 {
 			tx.event(TaskEvent{SubType: TaskSubDefeatEnemy, Count: kills})
 		}
@@ -514,6 +519,15 @@ func (game *Game) finishDaily(client *connection.Client, req *protobuf.CS_40003)
 //
 //belfast:static
 func (game *Game) handleQuitBattle(client *connection.Client, req *protobuf.CS_40005) error {
+	if req.GetSystem() == systemScenario || req.GetSystem() == systemWorldBoss {
+		err := game.tx(context.Background(), client, func(tx *Tx) error {
+			if req.GetSystem() == systemScenario {
+				return tx.DeleteCampaignBattleBeginning(tx.ctx, tx.commanderID)
+			}
+			return tx.ClearPendingWorldBossAssists(tx.ctx, tx.commanderID)
+		})
+		if err != nil { return err }
+	}
 	return client.Send(&protobuf.SC_40006{Result: result(nil)})
 }
 
@@ -552,6 +566,8 @@ func (game *Game) handleDailyQuickBattle(client *connection.Client, req *protobu
 		if err := saveDailyAttempts(ctx, tx.Queries, client.CommanderID, stage.level, used+req.GetCnt(), now); err != nil {
 			return err
 		}
+		tx.event(TaskEvent{SubType: TaskSubDailyChallenge, Count: req.GetCnt()})
+		tx.event(TaskEvent{SubType: TaskSubDailyStage, Target: stage.id, Count: req.GetCnt()})
 		for range req.GetCnt() {
 			drops := stage.roll(scoreS)
 			reply.RewardList = append(reply.RewardList, &protobuf.QUICK_REWARD{DropList: drops})

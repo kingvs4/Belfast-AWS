@@ -344,7 +344,11 @@ func (game *Game) handleUpgradeStar(client *connection.Client, req *protobuf.CS_
 		if err := tx.consumeShips(materials); err != nil {
 			return err
 		}
-		return tx.limitBreak(ship, breakout.BreakoutID)
+		if err := tx.limitBreak(ship, breakout.BreakoutID); err != nil {
+			return err
+		}
+		tx.event(TaskEvent{SubType: 32, Count: 1})
+		return nil
 	})
 	if err != nil && !refused(err) {
 		return err
@@ -509,7 +513,7 @@ func (game *Game) handleModShip(client *connection.Client, req *protobuf.CS_1201
 			return err
 		}
 		strengthen, ok := strengthens[ownableShips[ship.TemplateID].StrengthenID]
-		if !ok || specialShip(ship.TemplateID) || len(req.GetMaterialIdList()) > shipModMaxMaterials {
+		if !ok || specialShip(ship.TemplateID) || len(req.GetMaterialIdList()) == 0 || len(req.GetMaterialIdList()) > shipModMaxMaterials {
 			return errRefused
 		}
 		materials, err := tx.materialShips(ship.ID, req.GetMaterialIdList())
@@ -559,6 +563,9 @@ func (game *Game) handleModShip(client *connection.Client, req *protobuf.CS_1201
 			if err := tx.SetShipStrength(tx.ctx, db.SetShipStrengthParams{ShipID: ship.ID, AttrID: attr.id, Exp: exp}); err != nil {
 				return err
 			}
+		}
+		if len(materials) > 0 {
+			tx.event(TaskEvent{SubType: 34, Count: 1})
 		}
 		return tx.consumeShips(materials)
 	})

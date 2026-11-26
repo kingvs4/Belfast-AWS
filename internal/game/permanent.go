@@ -182,6 +182,7 @@ func (game *Game) handlePermanentStart(client *connection.Client, req *protobuf.
 			return err
 		}
 		tx.push(&protobuf.SC_11201{ActivityInfo: activityInfo(config, state, 0, fleets[id])})
+		tx.event(TaskEvent{SubType: 420, Count: 1})
 		return nil
 	})
 	if err != nil && !refused(err) {

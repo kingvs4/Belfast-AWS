@@ -457,6 +457,11 @@ func (game *Game) neTx(client *connection.Client, char uint32, fn func(tx *Tx, n
 		if err := fn(tx, ne); err != nil {
 			return err
 		}
+		// Only Nabiya (reviewed child2_data id 1), not loading every child's
+		// data on the selection screen or another character's participation.
+		if char == 1 {
+			tx.event(TaskEvent{SubType: 1005, Target: 2000082, Count: 1})
+		}
 		return saveNeGame(ctx, tx.Queries, client.CommanderID, ne)
 	})
 }

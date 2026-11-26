@@ -80,6 +80,9 @@ func (template shipTemplate) slotTypes(pos uint32) []uint32 {
 var shipStatistics map[uint32]shipStatisticsConfig
 
 type shipStatisticsConfig struct {
+	Ammo             uint32      `json:"ammo"`
+	HuntingRangeLevel uint32      `json:"huntingrange_level"`
+	HuntingRange     [][][2]int32 `json:"hunting_range"`
 	Type             uint32    `json:"type"`
 	Rarity           uint32    `json:"rarity"`
 	Nationality      uint32    `json:"nationality"`
@@ -710,6 +713,7 @@ func loadEquipEvasions(stats map[uint32]equipStatisticsConfig, templates map[uin
 		return field(stats[row.Base])
 	}
 	equipEvasions = map[uint32]equipEvasion{}
+	equipSubmarineBonuses = map[uint32]submarineEquipmentBonus{}
 	for id := range stats {
 		var evasion equipEvasion
 		for i := range 3 {
@@ -736,9 +740,14 @@ func loadEquipEvasions(stats map[uint32]equipStatisticsConfig, templates map[uin
 		}
 		var parameters struct {
 			AvoidExtra float64 `json:"avoid_extra"`
+			Ammo uint32 `json:"ammo"`
+			HuntingLevel uint32 `json:"hunting_lv"`
 		}
 		if json.Unmarshal(inherited(id, func(row equipStatisticsConfig) json.RawMessage { return row.EquipParameters }), &parameters) == nil {
 			evasion.avoidExtra = parameters.AvoidExtra
+			if parameters.Ammo>0 || parameters.HuntingLevel>0 {
+				equipSubmarineBonuses[id]=submarineEquipmentBonus{Ammo:parameters.Ammo,HuntingLevel:parameters.HuntingLevel}
+			}
 		}
 		if template, ok := templates[id]; ok {
 			if template.EquipLimit == nil {

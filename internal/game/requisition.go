@@ -177,6 +177,7 @@ func (tx *Tx) requisition(count uint32, now time.Time) ([]*protobuf.SHIPINFO, er
 		}
 		ships = append(ships, ship)
 	}
+	tx.event(TaskEvent{SubType: 192, Count: count})
 	return ships, tx.AddRequisitions(tx.ctx, db.AddRequisitionsParams{CommanderID: tx.commanderID, Month: month, Count: count})
 }
 

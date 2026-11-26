@@ -576,7 +576,11 @@ func (game *Game) handleDormAddShip(client *connection.Client, req *protobuf.CS_
 				return err
 			}
 		}
-		return tx.AddDormShip(tx.ctx, db.AddDormShipParams{ShipID: req.GetShipId(), CommanderID: tx.commanderID, Floor: floor, PopAt: now + dormSettings.popTime})
+		if err := tx.AddDormShip(tx.ctx, db.AddDormShipParams{ShipID: req.GetShipId(), CommanderID: tx.commanderID, Floor: floor, PopAt: now + dormSettings.popTime}); err != nil {
+			return err
+		}
+		tx.event(TaskEvent{SubType: 62, Count: 1})
+		return nil
 	})
 	if err != nil && !refused(err) {
 		return err
@@ -988,5 +992,6 @@ func (tx *Tx) addDormFood(food uint32) error {
 	if err != nil {
 		return err
 	}
+	tx.event(TaskEvent{SubType: 60, Count: food})
 	return tx.SetDormFood(tx.ctx, db.SetDormFoodParams{DormFood: uint32(min(uint64(commander.DormFood)+uint64(food), uint64(dormFoodMax(dorm)))), ID: tx.commanderID})
 }

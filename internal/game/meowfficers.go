@@ -192,6 +192,14 @@ func (game *Game) handleTrainMeowfficerBox(client *connection.Client, req *proto
 			if id > meowfficerBoxCount {
 				return errRefused
 			}
+			tutorial := false
+			if pool.ID == 2 && len(boxes) == 0 {
+				var err error
+				tutorial, err = firstCatTutorialEligible(tx.ctx, tx.Queries, tx.commanderID, true)
+				if err != nil {
+					return err
+				}
+			}
 			if err := tx.SpendItem(pool.UseItem, pool.Number); err != nil {
 				return err
 			}
@@ -202,10 +210,20 @@ func (game *Game) handleTrainMeowfficerBox(client *connection.Client, req *proto
 				CommanderID: tx.commanderID, BoxID: id, PoolID: pool.ID, TemplateID: template,
 				BeginTime: begin, FinishTime: begin + int64(meowfficerTimes[template]),
 			}
-			return tx.CreateMeowfficerBox(tx.ctx, db.CreateMeowfficerBoxParams{
+			if tutorial {
+				if err := tx.SaveCatTutorial(tx.ctx, trained, now); err != nil {
+					return err
+				}
+				trained.FinishTime = trained.BeginTime
+			}
+			if err := tx.CreateMeowfficerBox(tx.ctx, db.CreateMeowfficerBoxParams{
 				CommanderID: tx.commanderID, BoxID: id, PoolID: pool.ID, TemplateID: template,
 				BeginTime: trained.BeginTime, FinishTime: trained.FinishTime,
-			})
+			}); err != nil {
+				return err
+			}
+			tx.event(TaskEvent{SubType: TaskSubTrainMeowfficer, Count: 1})
+			return nil
 		})
 	}
 	if err != nil && !refused(err) {

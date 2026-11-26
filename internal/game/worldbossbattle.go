@@ -30,6 +30,9 @@ const worldBossClockSlack = 5
 // damage ranking's formation view. Result 1 is the client's "Coordinates
 // have expired". Built from the Lua alone (never captured).
 func (game *Game) beginWorldBoss(client *connection.Client, req *protobuf.CS_40001) error {
+	if req.GetData() != client.CommanderID {
+		return game.beginOtherWorldBoss(client, req)
+	}
 	ctx := context.Background()
 	now := serverNow()
 	err := game.tx(ctx, client, func(tx *Tx) error {
@@ -53,6 +56,9 @@ func (game *Game) beginWorldBoss(client *connection.Client, req *protobuf.CS_400
 				}
 			}
 			boss.BossFightCount++
+			if !archivedWorldBoss(boss.BossTemplateID) {
+				tx.event(TaskEvent{SubType: 311, Count: 1})
+			}
 			return nil
 		}); err != nil {
 			return err
@@ -84,6 +90,9 @@ func (game *Game) beginWorldBoss(client *connection.Client, req *protobuf.CS_400
 // CS_34511. SC_34508 then tells the client the boss's hp (WorldProxy asks
 // for the ranking again and updates the boss). Built from the Lua alone.
 func (game *Game) finishWorldBoss(client *connection.Client, req *protobuf.CS_40003) error {
+	if req.GetData() != client.CommanderID {
+		return game.finishOtherWorldBoss(client, req)
+	}
 	ctx := context.Background()
 	now := serverNow()
 	statShips := make([]uint32, len(req.GetStatistics()))
@@ -114,6 +123,8 @@ func (game *Game) finishWorldBoss(client *connection.Client, req *protobuf.CS_40
 				damage = highest
 			}
 			boss.AutoFightMaxDamage = max(boss.AutoFightMaxDamage, highest)
+			// Manual participation counts a validated beginning, not repeated
+			// damage submissions. See beginWorldBoss.
 			boss.damage(damage)
 			hp = boss.BossHp
 			return nil
@@ -198,6 +209,9 @@ func (game *Game) handleWorldBossStopAutoBattle(client *connection.Client, req *
 				count, oil := boss.autoBattles()
 				reply.Count, reply.Damage, reply.Oil = proto.Uint32(count), proto.Uint32(boss.BossHp), proto.Uint32(oil)
 				boss.BossFightCount += count
+				if !archivedWorldBoss(boss.BossTemplateID) {
+					tx.event(TaskEvent{SubType: 311, Count: 1})
+				}
 				boss.damage(boss.BossHp)
 				killed = true
 			}

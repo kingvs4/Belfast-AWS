@@ -275,6 +275,7 @@ func (game *Game) handleBuildExchange(client *connection.Client, req *protobuf.C
 			if err := tx.addBuildPoints(-int64(regularBuildExchange.Request)); err != nil {
 				return err
 			}
+			tx.event(TaskEvent{SubType: 193, Count: 1})
 			return tx.grantDrops(drops)
 		})
 	}

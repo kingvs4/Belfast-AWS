@@ -24,6 +24,7 @@ const (
 	genreBuyOil         = "buy_oil"
 	genreGiftPackage    = "gift_package"
 	genreNewServerShop  = "new_server_shop"
+	genreWorldShop      = "world"
 	// the backyard's Expansion License and food capacity
 	genreBackyardUpgrade    = "backyard_upgrade"
 	genreBackyardFoodExtend = "backyard_food_extend"
@@ -37,7 +38,7 @@ const (
 	genreDorm3dGift = "dorm3d_gift"
 )
 
-var sellableGenres = []string{genreNone, genreGemShop, genreShoppingStreet, genreArenaShop, genreBuyOil, genreGiftPackage, genreNewServerShop, genreSkinShop, genreSkinShopTimeLimit, genreBackyardUpgrade, genreBackyardFoodExtend, genreSkillRoomUpgrade, genreDorm3dGift}
+var sellableGenres = []string{genreNone, genreGemShop, genreShoppingStreet, genreArenaShop, genreBuyOil, genreGiftPackage, genreNewServerShop, genreSkinShop, genreSkinShopTimeLimit, genreBackyardUpgrade, genreBackyardFoodExtend, genreSkillRoomUpgrade, genreDorm3dGift, genreWorldShop}
 
 // shopTypeSkin is shop_template type of the skin goods: effect_args[1] is a
 // ship_skin_template id.
@@ -394,6 +395,9 @@ func (tx *Tx) buyGoods(id, count uint32, now time.Time) ([]*protobuf.DROPINFO, e
 		}
 	}
 	price, ok := goods.price(count, discount, now)
+	if goods.Genre == genreWorldShop {
+		return tx.buyWorldManualGoods(id, count, goods, now)
+	}
 	if _, field := fieldUpgrades[goods.effect]; field && goods.Type == 0 {
 		// an upgrade that ended raises the level this one starts from
 		if err := tx.settleResourceFields(commander, now); err != nil {
@@ -440,6 +444,16 @@ func (tx *Tx) buyGoods(id, count uint32, now time.Time) ([]*protobuf.DROPINFO, e
 	}
 	if goods.Group > 0 {
 		err = tx.AddShopGroupPurchase(tx.ctx, db.AddShopGroupPurchaseParams{CommanderID: tx.commanderID, GroupID: goods.Group, ExpiresAt: goods.groupResetAt(now), Count: goods.GroupBuyCount})
+	}
+	if err == nil {
+		switch goods.Genre {
+		case genreShoppingStreet:
+			tx.event(TaskEvent{SubType: 150, Count: 1})
+		case genreArenaShop:
+			tx.event(TaskEvent{SubType: 155, Count: 1})
+		case genreGiftPackage:
+			tx.event(TaskEvent{SubType: 154, Target: id, Count: 1})
+		}
 	}
 	return drops, err
 }

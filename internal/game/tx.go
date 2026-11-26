@@ -2,6 +2,7 @@ package game
 
 import (
 	"context"
+	"time"
 
 	"google.golang.org/protobuf/proto"
 
@@ -73,20 +74,44 @@ func (game *Game) commit(ctx context.Context, commanderID uint32, fn func(tx *Tx
 	var progress []proto.Message
 	err := game.DB.InTx(ctx, func(queries *db.Queries) error {
 		tx = newTx(ctx, queries, commanderID)
+		changed, err := syncNewServerTasks(ctx, queries, commanderID, time.Now())
+		if err != nil {
+			return err
+		}
+		beforeEvents := changed
 		if err := fn(tx); err != nil {
 			return err
 		}
 		if err := tx.recordTechPoints(); err != nil {
 			return err
 		}
-		var err error
 		if progress, err = game.applyTaskEvents(ctx, queries, commanderID, tx.events); err != nil {
 			return err
+		}
+		if beforeEvents != nil {
+			progress = append([]proto.Message{beforeEvents}, progress...)
 		}
 		for _, fn := range tx.after {
 			if err := fn(); err != nil {
 				return err
 			}
+		}
+		// Read post-action authoritative ship/chapter state and newly stored
+		// counters without adding events a second time.
+		if changed, err = syncNewServerTasks(ctx, queries, commanderID, time.Now()); err != nil {
+			return err
+		} else if changed != nil {
+			tx.push(changed)
+		}
+		if manual, err := syncManualStateTasks(ctx, queries, commanderID); err != nil {
+			return err
+		} else if manual != nil {
+			tx.push(manual)
+		}
+		if research, err := syncResearchRewardStateTasks(ctx, queries, commanderID); err != nil {
+			return err
+		} else if research != nil {
+			tx.push(research)
 		}
 		return tx.saveOwnIsland()
 	})

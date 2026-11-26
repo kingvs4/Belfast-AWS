@@ -221,6 +221,7 @@ func (tx *Tx) remouldShip(shipID, remouldID uint32, materialIDs []uint32) error 
 	if err := tx.SpendResource(ResourceGold, config.UseGold); err != nil {
 		return err
 	}
+	tx.event(TaskEvent{SubType: 1018, Count: 1})
 	if int(level) < len(config.UseItem) {
 		for _, item := range config.UseItem[level] {
 			if len(item) < 2 {

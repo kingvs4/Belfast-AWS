@@ -146,6 +146,15 @@ func (game *Game) scheduleDay(client *connection.Client, watch *dayWatch) {
 // Never captured: built from the Lua alone.
 func (game *Game) newDay(client *connection.Client, day time.Time) error {
 	ctx := context.Background()
+	celebration, err := game.syncNewServerTasks(ctx, client.CommanderID, day)
+	if err != nil {
+		return err
+	}
+	if celebration != nil {
+		if err := client.Push(celebration); err != nil {
+			return err
+		}
+	}
 	reset, err := game.resetWeekIfDue(ctx, client.CommanderID, day)
 	if err != nil {
 		return err

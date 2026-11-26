@@ -137,6 +137,9 @@ func (game *Game) handleWorldMapOp(client *connection.Client, req *protobuf.CS_3
 		if err := op.finish(); err != nil {
 			return err
 		}
+		if len(op.happened.Salvaged) > 0 {
+			tx.event(TaskEvent{SubType: 315, Count: uint32(len(op.happened.Salvaged))})
+		}
 		reply = op.reply
 		return nil
 	})

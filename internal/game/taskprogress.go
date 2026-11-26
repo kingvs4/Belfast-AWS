@@ -33,6 +33,9 @@ func taskUpdate(mode, progress, current uint32) (uint32, bool) {
 	case taskProgressSet:
 		return progress, true
 	case taskProgressAppend:
+		if uint64(current)+uint64(progress) > uint64(^uint32(0)) {
+			return 0, false
+		}
 		return current + progress, true
 	}
 	return 0, false

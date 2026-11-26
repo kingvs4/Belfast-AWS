@@ -688,6 +688,12 @@ func (game *Game) handleApartmentTalk(client *connection.Client, req *protobuf.C
 //
 //belfast:static
 func (game *Game) handleSelectDorm3dEnter(client *connection.Client, req *protobuf.CS_28017) error {
+	if err := game.tx(context.Background(), client, func(tx *Tx) error {
+		tx.event(TaskEvent{SubType: 502, Count: 1})
+		return nil
+	}); err != nil {
+		return err
+	}
 	return client.Send(&protobuf.SC_28018{Result: proto.Uint32(0)})
 }
 

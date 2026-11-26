@@ -537,6 +537,9 @@ func (game *Game) handleWorldSubmitTask(client *connection.Client, req *protobuf
 		}
 		task.Progress = progress
 		task.SubmitTime = uint32(now.Unix())
+		if config.Type == 3 {
+			tx.event(TaskEvent{SubType: 317, Count: 1})
+		}
 		state.TaskFinishCount++
 		state.Count.Progress = max(state.Count.Progress, config.CompleteStage)
 		if config.CompleteCondition == worldTaskSubmitItem && config.ItemRetrieve == 1 && len(config.CompleteParameter) > 0 {

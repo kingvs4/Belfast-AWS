@@ -414,6 +414,9 @@ func (tx *Tx) addClassProficiency(exps []uint32, now time.Time) error {
 		gain := math.Floor(float64(exp) * float64(config.GetPercent) * float64(extra) * 0.01)
 		proficiency = uint32(min(float64(proficiency)+gain, float64(config.Store)))
 	}
+	if proficiency > commander.ClassProficiency {
+		tx.event(TaskEvent{SubType: 83, Count: proficiency - commander.ClassProficiency})
+	}
 	return tx.SetClassField(tx.ctx, db.SetClassFieldParams{
 		ClassProficiency: proficiency,
 		ClassFieldAt:     commander.ClassFieldAt,

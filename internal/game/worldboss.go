@@ -2,6 +2,9 @@ package game
 
 import (
 	"context"
+	"database/sql"
+	"encoding/json"
+	"slices"
 	"time"
 
 	"google.golang.org/protobuf/proto"
@@ -14,9 +17,8 @@ import (
 // A commander has at most one boss of their own, summoned with META
 // Coordinates (the current season's META ship) or Dossier Coordinate Data
 // (the Dossier Analysis target). Its id is the commander's, as the
-// official bosses' ids are their owners'. This server has no other players,
-// so there are never other bosses to join (the challenge attempts they cost,
-// SC_34502.fight_count, stay unused) and a boss's ranking is its owner.
+// official bosses' ids are their owners'. Other local commanders can now join
+// genuine shared bosses (worldboss_social.go/worldboss_assist.go).
 
 // WorldBoss.SUPPORT_TYPE_*: whom a support request goes to (CS_34509)
 const (
@@ -157,7 +159,11 @@ func (tx *Tx) addWorldBossSummonPt(item, count uint32) error {
 	if err != nil {
 		return err
 	}
+	before := boss.SummonPt
 	boss.addSummonPt(item, count)
+	if item == vitemWorldBossPt && boss.SummonPt > before {
+		tx.event(TaskEvent{SubType: 316, Count: boss.SummonPt - before})
+	}
 	return boss.save(tx.ctx, tx.Queries)
 }
 
@@ -213,7 +219,18 @@ func (game *Game) handleWorldBoss(client *connection.Client, req *protobuf.CS_34
 		SelfBossLv:           proto.Uint32(boss.SelfBossLv),
 	}
 	if boss.summoned() {
-		reply.SelfBoss = boss.info()
+		if reply.SelfBoss, err = worldBossSocialInfo(ctx, game.DB.Queries, boss); err != nil {
+			return err
+		}
+	}
+	attempts, err := game.DB.WorldBossAssistAttempts(ctx, client.CommanderID, startOfDay(serverNow()).Unix())
+	if err != nil {
+		return err
+	}
+	reply.FightCount = proto.Uint32(attempts)
+	reply.FightCountUpdateTime = proto.Uint32(uint32(startOfDay(serverNow()).Unix()))
+	if reply.OtherBoss, err = visibleWorldBossList(ctx, game.DB.Queries, client.CommanderID, nil, serverNow()); err != nil {
+		return err
 	}
 	return client.Send(reply)
 }
@@ -255,6 +272,9 @@ func (game *Game) handleActiveWorldBoss(client *connection.Client, req *protobuf
 			boss.BossLv = level
 			boss.BossHp = worldBossLevel(template, level).HP
 			boss.BossLastTime = now.Unix() + int64(worldBossLifetime)
+			if _, err := tx.EnsureWorldBossAssistGeneration(ctx, boss.WorldBoss, true); err != nil {
+				return err
+			}
 			if err := tx.ClearWorldBossShips(ctx, client.CommanderID); err != nil {
 				return err
 			}
@@ -275,15 +295,30 @@ func (game *Game) handleActiveWorldBoss(client *connection.Client, req *protobuf
 // dealt to a boss by each participant, here its owner alone.
 func (game *Game) handleWorldBossRank(client *connection.Client, req *protobuf.CS_34505) error {
 	ctx := context.Background()
-	boss, err := loadWorldBoss(ctx, game.DB.Queries, client.CommanderID, serverNow())
+	row, err := game.DB.GetWorldBoss(ctx, req.GetBossId())
+	if err == sql.ErrNoRows {
+		return client.Send(&protobuf.SC_34506{})
+	}
 	if err != nil {
 		return err
 	}
+	boss := &worldBoss{row}
 	reply := &protobuf.SC_34506{}
-	if !boss.summoned() || req.GetBossId() != client.CommanderID {
+	if !boss.summoned() {
 		return client.Send(reply)
 	}
-	commander, err := game.DB.GetCommander(ctx, client.CommanderID)
+	assists, err := game.DB.WorldBossAssists(ctx, boss.CommanderID, boss.BossLastTime)
+	if err != nil {
+		return err
+	}
+	visible, err := visibleWorldBoss(ctx, game.DB.Queries, client.CommanderID, boss.CommanderID, serverNow())
+	if err != nil {
+		return err
+	}
+	if client.CommanderID != boss.CommanderID && visible == nil && !slices.ContainsFunc(assists, func(a db.WorldBossAssist) bool { return a.Commander == client.CommanderID }) {
+		return client.Send(reply)
+	}
+	commander, err := game.DB.GetCommander(ctx, boss.CommanderID)
 	if err != nil {
 		return err
 	}
@@ -291,6 +326,22 @@ func (game *Game) handleWorldBossRank(client *connection.Client, req *protobuf.C
 		Id:     proto.Uint32(commander.ID),
 		Name:   proto.String(commander.Name),
 		Damage: proto.Uint32(boss.BossDamage),
+	})
+	for _, assist := range assists {
+		commander, err := game.DB.GetCommander(ctx, assist.Commander)
+		if err != nil {
+			return err
+		}
+		reply.RankList = append(reply.RankList, &protobuf.WORLDBOSS_RANK_P34{Id: proto.Uint32(commander.ID), Name: proto.String(commander.Name), Damage: proto.Uint32(assist.Damage)})
+	}
+	slices.SortStableFunc(reply.RankList, func(a, b *protobuf.WORLDBOSS_RANK_P34) int {
+		if a.GetDamage() > b.GetDamage() {
+			return -1
+		}
+		if a.GetDamage() < b.GetDamage() {
+			return 1
+		}
+		return 0
 	})
 	return client.Send(reply)
 }
@@ -308,6 +359,9 @@ func (game *Game) handleWorldBossSupport(client *connection.Client, req *protobu
 	err := game.tx(ctx, client, func(tx *Tx) error {
 		return tx.updateWorldBoss(now, func(boss *worldBoss) error {
 			if !boss.fightable(now) {
+				return errRefused
+			}
+			if req.GetType() == worldSupportWorld && archivedWorldBoss(boss.BossTemplateID) {
 				return errRefused
 			}
 			until := now.Unix() + int64(worldBossSupportTime)
@@ -338,7 +392,7 @@ func (game *Game) handleWorldBossSupport(client *connection.Client, req *protobu
 	if err := client.Send(&protobuf.SC_34510{Result: result(nil)}); err != nil {
 		return err
 	}
-	return client.PushAfterReply(&protobuf.SC_34507{
+	announcement := &protobuf.SC_34507{
 		BossInfo: info,
 		UserInfo: &protobuf.USERSIMPLEINFO{
 			Id:      proto.Uint32(commander.ID),
@@ -347,7 +401,11 @@ func (game *Game) handleWorldBossSupport(client *connection.Client, req *protobu
 			Display: game.displayInfo(commander),
 		},
 		Type: proto.Uint32(req.GetType()),
-	})
+	}
+	if err := game.announceWorldBossSupport(client, info, announcement.UserInfo, req.GetType()); err != nil {
+		return err
+	}
+	return client.PushAfterReply(announcement)
 }
 
 // handleWorldBossAward answers SubmitWBAwardCommand (CS_34511): the reward
@@ -364,6 +422,9 @@ func (game *Game) handleWorldBossAward(client *connection.Client, req *protobuf.
 			}
 			meta := worldBossTemplates[boss.BossTemplateID].MetaID
 			reply.Drops = []*protobuf.DROPINFO{dropInfo(dropTypeMetaPt, meta, worldBossKillPt(boss.BossLv))}
+			if err := tx.RetireWorldBossAssistGeneration(ctx, boss.WorldBoss); err != nil {
+				return err
+			}
 			boss.clearSelfBoss()
 			return tx.grantDrops(reply.Drops)
 		})
@@ -391,6 +452,9 @@ func (game *Game) handleWorldBossOvertime(client *connection.Client, req *protob
 			}
 			ended := !archivedWorldBoss(boss.BossTemplateID) && boss.BossTemplateID != currentWorldBoss(now)
 			if now.Unix() >= boss.BossLastTime || ended {
+				if err := tx.RetireWorldBossAssistGeneration(ctx, boss.WorldBoss); err != nil {
+					return err
+				}
 				boss.clearSelfBoss()
 			}
 			return nil
@@ -408,11 +472,11 @@ func (game *Game) handleWorldBossOvertime(client *connection.Client, req *protob
 func (game *Game) handleCheckWorldBoss(client *connection.Client, req *protobuf.CS_34515) error {
 	ctx := context.Background()
 	now := serverNow()
-	boss, err := loadWorldBoss(ctx, game.DB.Queries, client.CommanderID, now)
+	boss, err := visibleWorldBoss(ctx, game.DB.Queries, client.CommanderID, req.GetBossId(), now)
 	if err != nil {
 		return err
 	}
-	if req.GetBossId() != client.CommanderID || !boss.fightable(now) {
+	if boss == nil {
 		return client.Send(&protobuf.SC_34516{Result: result(worldBossNone)})
 	}
 	return client.Send(&protobuf.SC_34516{Result: result(nil)})
@@ -423,17 +487,21 @@ func (game *Game) handleCheckWorldBoss(client *connection.Client, req *protobuf.
 // none on this server; the commander's own boss is answered if asked.
 func (game *Game) handleCacheBossHP(client *connection.Client, req *protobuf.CS_34517) error {
 	ctx := context.Background()
-	boss, err := loadWorldBoss(ctx, game.DB.Queries, client.CommanderID, serverNow())
-	if err != nil {
-		return err
-	}
 	reply := &protobuf.SC_34518{}
 	for _, id := range req.GetBossId() {
-		if id == client.CommanderID && boss.summoned() {
+		boss, err := visibleWorldBoss(ctx, game.DB.Queries, client.CommanderID, id, serverNow())
+		if err != nil {
+			return err
+		}
+		if boss != nil {
+			assists, err := game.DB.WorldBossAssists(ctx, boss.CommanderID, boss.BossLastTime)
+			if err != nil {
+				return err
+			}
 			reply.List = append(reply.List, &protobuf.WORLDBOSS_SIMPLE{
 				Id:        proto.Uint32(id),
 				Hp:        proto.Uint32(boss.BossHp),
-				RankCount: proto.Uint32(1),
+				RankCount: proto.Uint32(uint32(len(assists)) + 1),
 			})
 		}
 	}
@@ -446,14 +514,44 @@ func (game *Game) handleCacheBossHP(client *connection.Client, req *protobuf.CS_
 // SHIPINFO).
 func (game *Game) handleWorldBossFormation(client *connection.Client, req *protobuf.CS_34519) error {
 	ctx := context.Background()
-	if req.GetBossId() != client.CommanderID || req.GetUserId() != client.CommanderID {
+	row, err := game.DB.GetWorldBoss(ctx, req.GetBossId())
+	if err == sql.ErrNoRows {
 		return client.Send(&protobuf.SC_34520{Result: result(errRefused)})
 	}
-	ids, err := game.DB.ListWorldBossShips(ctx, client.CommanderID)
 	if err != nil {
 		return err
 	}
-	ships, err := guildAssaultShipInfos(ctx, game.DB.Queries, client.CommanderID, ids)
+	assists, err := game.DB.WorldBossAssists(ctx, row.CommanderID, row.BossLastTime)
+	if err != nil {
+		return err
+	}
+	visible, err := visibleWorldBoss(ctx, game.DB.Queries, client.CommanderID, row.CommanderID, serverNow())
+	if err != nil {
+		return err
+	}
+	if client.CommanderID != row.CommanderID && visible == nil && !slices.ContainsFunc(assists, func(a db.WorldBossAssist) bool { return a.Commander == client.CommanderID }) {
+		return client.Send(&protobuf.SC_34520{Result: result(errRefused)})
+	}
+	var ids []uint32
+	if req.GetUserId() == row.CommanderID {
+		ids, err = game.DB.ListWorldBossShips(ctx, row.CommanderID)
+		if err != nil {
+			return err
+		}
+	} else {
+		for _, a := range assists {
+			if a.Commander == req.GetUserId() {
+				if err := json.Unmarshal(a.Ships, &ids); err != nil {
+					return err
+				}
+				break
+			}
+		}
+		if ids == nil {
+			return client.Send(&protobuf.SC_34520{Result: result(errRefused)})
+		}
+	}
+	ships, err := guildAssaultShipInfos(ctx, game.DB.Queries, req.GetUserId(), ids)
 	if err != nil {
 		return err
 	}

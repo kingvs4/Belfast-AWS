@@ -74,6 +74,7 @@ func (game *Game) handleGuildDispatch(client *connection.Client, req *protobuf.C
 			})
 		}
 		rows[0].Efficiency = guildFleetEfficiency(rows)
+		tx.event(TaskEvent{SubType: 400, Count: 1})
 		if mission.StartTime == 0 {
 			mission.StartTime, mission.UpdatedAt = at, at
 		}

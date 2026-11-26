@@ -101,6 +101,11 @@ func (game *Game) handleBeginStage(client *connection.Client, req *protobuf.CS_4
 		return err
 	}
 	err = game.tx(ctx, client, func(tx *Tx) error {
+		if req.GetSystem() == systemScenario {
+			if err := tx.beginCampaignBattle(req, byID); err != nil {
+				return err
+			}
+		}
 		// a daily challenge costs its start oil now (BattleGateRoutine /
 		// BattleGateSubRoutine.Entrance), its end oil on a win (finishDaily)
 		if req.GetSystem() == systemRoutine || req.GetSystem() == systemSubRoutine {
@@ -188,6 +193,12 @@ func (game *Game) handleFinishStage(client *connection.Client, req *protobuf.CS_
 	if cell == nil || !known {
 		return client.Send(&protobuf.SC_40004{Result: result(errRefused)})
 	}
+	if err := validateCampaignFinish(ctx, game.DB.Queries, client.CommanderID, session, req); err != nil {
+		if refused(err) {
+			return client.Send(&protobuf.SC_40004{Result: result(err)})
+		}
+		return err
+	}
 	group := session.activeGroup()
 	score := min(req.GetScore(), scoreS)
 	win := score > scoreC
@@ -200,6 +211,30 @@ func (game *Game) handleFinishStage(client *connection.Client, req *protobuf.CS_
 		statShips[i] = stat.GetShipId()
 	}
 	byID, err := shipsByID(ctx, game.DB.Queries, client.CommanderID, statShips)
+	if err != nil {
+		return err
+	}
+	// Fetch the whole deployed submarine group, including its flagship, to
+	// validate its hunting range even if only another sub appears in stats.
+	var deployedIDs []uint32
+	for _, sub := range session.info.SubmarineGroupList {
+		for _, ship := range sub.ShipList {
+			deployedIDs = append(deployedIDs, ship.GetId())
+		}
+	}
+	deployed, err := shipsByID(ctx, game.DB.Queries, client.CommanderID, deployedIDs)
+	if err != nil {
+		return err
+	}
+	for id, ship := range deployed {
+		byID[id] = ship
+	}
+	bonuses,err:=chapterSubmarineEquipment(ctx,game.DB.Queries,client.CommanderID,deployed)
+	if err!=nil{return err}
+	subGroups, subShips, err := session.scenarioStatGroups(req.GetStatistics(), byID,bonuses)
+	if refused(err) {
+		return client.Send(&protobuf.SC_40004{Result: result(err)})
+	}
 	if err != nil {
 		return err
 	}
@@ -232,9 +267,11 @@ func (game *Game) handleFinishStage(client *connection.Client, req *protobuf.CS_
 		flagship = group.ShipList[0].GetId()
 	}
 	for _, stat := range req.GetStatistics() {
-		for _, inChapter := range group.ShipList {
-			if _, ok := byID[stat.GetShipId()]; ok && inChapter.GetId() == stat.GetShipId() {
-				inChapter.HpRant = proto.Uint32(min(stat.GetHpRest(), fullHP))
+		for _, deployed := range append([]*protobuf.GROUPINCHAPTER_P13{group}, subGroups...) {
+			for _, inChapter := range deployed.ShipList {
+				if _, ok := byID[stat.GetShipId()]; ok && inChapter.GetId() == stat.GetShipId() {
+					inChapter.HpRant = proto.Uint32(min(stat.GetHpRest(), fullHP))
+				}
 			}
 		}
 	}
@@ -265,7 +302,27 @@ func (game *Game) handleFinishStage(client *connection.Client, req *protobuf.CS_
 	// result, the new ships (SC_12042) after it
 	err = game.tx(ctx, client, func(tx *Tx) error {
 		queries := tx.Queries
+		if err := validateCampaignFinish(ctx, queries, client.CommanderID, session, req); err != nil {
+			return err
+		}
+		if err := queries.DeleteCampaignBattleBeginning(ctx, client.CommanderID); err != nil {
+			return err
+		}
+		if win && len(subShips) > 0 {
+			if err := tx.SpendResource(ResourceOil, battleEndOil(subShips)); err != nil {
+				return err
+			}
+		}
+		for _, sub := range subGroups {
+			sub.Bullet = proto.Uint32(sub.GetBullet() - 1)
+		}
+		if len(subGroups) > 0 {
+			tx.event(TaskEvent{SubType: 184, Count: 1})
+		}
 		tx.newShipsAfterReply = true
+		if remasterChapters[session.template.id] {
+			tx.event(TaskEvent{SubType: 142, Count: 1})
+		}
 		tx.event(events...)
 		if techLevel {
 			tx.techPointsChanged()
@@ -309,6 +366,9 @@ func (game *Game) handleFinishStage(client *connection.Client, req *protobuf.CS_
 		}
 		return session.save(ctx, queries, client.CommanderID)
 	})
+	if refused(err) {
+		return client.Send(&protobuf.SC_40004{Result: result(err)})
+	}
 	if err != nil {
 		return err
 	}

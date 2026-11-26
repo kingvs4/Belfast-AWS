@@ -20,7 +20,15 @@ func (game *Game) handleGuideIndex(client *connection.Client, req *protobuf.CS_1
 // handleStoryRead marks a story as seen (UpdateStoryCommand) so it doesn't
 // play again, it comes back in SC_11003.story_list.
 func (game *Game) handleStoryRead(client *connection.Client, req *protobuf.CS_11017) error {
-	if err := game.DB.AddStory(context.Background(), db.AddStoryParams{CommanderID: client.CommanderID, StoryID: req.GetStoryId()}); err != nil {
+	if err := game.tx(context.Background(), client, func(tx *Tx) error {
+		if err := tx.AddStory(tx.ctx, db.AddStoryParams{CommanderID: client.CommanderID, StoryID: req.GetStoryId()}); err != nil {
+			return err
+		}
+		if req.GetStoryId() == 2000000 || req.GetStoryId() == 2000082 {
+			tx.event(TaskEvent{SubType: 1005, Target: req.GetStoryId(), Count: 1})
+		}
+		return nil
+	}); err != nil {
 		return err
 	}
 	return client.Send(&protobuf.SC_11018{Result: result(nil)})

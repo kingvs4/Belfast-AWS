@@ -409,6 +409,7 @@ func (tx *Tx) dropResearchTask(config researchConfig) error {
 // zero (SC_20003), the one a previous run left dropped first: TechnologyScene
 // and the commission panel read it (TaskProxy:getTaskVO) while it runs.
 func (tx *Tx) startResearchTask(config researchConfig, now time.Time) error {
+	tx.event(TaskEvent{SubType: 111, Count: 1})
 	if config.Condition == 0 {
 		return nil
 	}
@@ -786,6 +787,7 @@ func (game *Game) handleResearchCatchup(client *connection.Client, req *protobuf
 			}
 		}
 		state.CatchupVersion, state.CatchupTarget = req.GetVersion(), req.GetTarget()
+		tx.event(TaskEvent{SubType: 112, Count: 1})
 		return tx.saveResearchState(state)
 	})
 	if err != nil && !refused(err) {

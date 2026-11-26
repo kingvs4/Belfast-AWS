@@ -156,6 +156,7 @@ func (game *Game) finishWorld(client *connection.Client, req *protobuf.CS_40003)
 			}
 		}
 		if subAid && sub.Bullet > 0 {
+			tx.event(TaskEvent{SubType: 184, Count: 1})
 			sub.Bullet--
 		}
 		difficulty := worldTemplates[m.TemplateID].Difficulty
@@ -217,6 +218,7 @@ func (game *Game) finishWorld(client *connection.Client, req *protobuf.CS_40003)
 		}
 		tx.newShipsAfterReply = true
 		tx.event(ships.events...)
+		tx.event(TaskEvent{SubType: 304, Count: 1})
 		if win {
 			tx.event(TaskEvent{SubType: TaskSubWin, Count: 1})
 			if expedition.isBoss() {

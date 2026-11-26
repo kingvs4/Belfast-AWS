@@ -512,6 +512,7 @@ func (game *Game) handleCompositeSpWeapon(client *connection.Client, req *protob
 			return err
 		}
 		reply.Spweapon = spweaponInfo(row)
+		tx.event(TaskEvent{SubType: 200, Target: spweapons[id].Rarity, Count: 1})
 		return nil
 	})
 	if err != nil && !refused(err) {

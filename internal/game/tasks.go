@@ -33,6 +33,7 @@ const (
 	TaskSubEnhanceGear   = 40   // gear upgrades
 	TaskSubScrapGear     = 41   // pieces of gear disassembled
 	TaskSubCraftGear     = 42   // gear crafted
+	TaskSubOpenTechBox   = 50   // successful equipment box opens, not synthesis
 	TaskSubAcademyLevel  = 85   // canteen / merchant level (absolute)
 	TaskSubResearch      = 110  // Research Academy projects claimed
 	TaskSubHandbookPhase = 114  // commander manual tasks claimed, target: page id
@@ -60,6 +61,7 @@ var taskAbsoluteSubTypes = map[uint32]bool{
 	TaskSubCruisePt:     true,
 	TaskSubStars:        true,
 	TaskSubTechPoints:   true,
+	212:                 true, // research ship development level, not the number of blueprints
 	TaskSubCityDPS:      true,
 	TaskSubCityWave:     true,
 	// the auction's: its best lot and its coins
@@ -149,6 +151,21 @@ func taskList(ctx context.Context, queries *db.Queries, commanderID uint32) (*pr
 		return nil, err
 	}
 	maps.Copy(kept, reflux)
+	commander, err := queries.GetCommander(ctx, commanderID)
+	if err != nil {
+		return nil, err
+	}
+	celebration, open := newServerActivity(commander, time.Now())
+	activeCelebration := map[uint32]bool{}
+	if open {
+		for _, id := range newServerTaskIDs(celebration) {
+			activeCelebration[id] = true
+			kept[id] = true
+		}
+	}
+	tasks = slices.DeleteFunc(tasks, func(task db.ListTasksRow) bool {
+		return isNewServerTask(task.TaskID) && !activeCelebration[task.TaskID]
+	})
 	msg := &protobuf.SC_20001{Info: make([]*protobuf.TASKINFO, len(tasks))}
 	for i, task := range tasks {
 		msg.Info[i] = &protobuf.TASKINFO{
@@ -290,7 +307,11 @@ func grantTasksStarter(tx *Tx, commander db.Commander) error {
 	if _, err := unlockWeeklyTasks(ctx, queries, commander.ID, commander.Level); err != nil {
 		return err
 	}
-	return queries.SetWeeklyRewardLevel(ctx, db.SetWeeklyRewardLevelParams{CommanderID: commander.ID, RewardLv: 0})
+	if err := queries.SetWeeklyRewardLevel(ctx, db.SetWeeklyRewardLevelParams{CommanderID: commander.ID, RewardLv: 0}); err != nil {
+		return err
+	}
+	_, err := syncNewServerTasks(ctx, queries, commander.ID, time.Unix(commander.RegisteredAt, 0))
+	return err
 }
 
 // unlockWeeklyTasks adds the first step of the weekly mission chains (ids
@@ -400,6 +421,25 @@ func acceptTasks(ctx context.Context, queries *db.Queries, commanderID uint32, i
 			continue
 		}
 		progress := initialProgress(config, counters)
+		if manualShipLevelTask(config) {
+			progress, err = manualShipLevelProgress(ctx, queries, commanderID, config)
+			if err != nil {
+				return nil, err
+			}
+		}
+		if researchRewardStateTask(id) {
+			// Separate from manual state despite shared subtype 1013.
+			progress, err = researchRewardStateProgress(ctx, queries, commanderID, config)
+			if err != nil {
+				return nil, err
+			}
+		}
+		if manualStateTask(config) {
+			progress, err = manualStateProgress(ctx, queries, commanderID, config)
+			if err != nil {
+				return nil, err
+			}
+		}
 		created, err := queries.CreateTask(ctx, db.CreateTaskParams{CommanderID: commanderID, TaskID: id, Progress: progress, AcceptTime: now})
 		if err != nil {
 			return nil, err
@@ -509,6 +549,15 @@ func (game *Game) applyTaskEvents(ctx context.Context, queries *db.Queries, comm
 			config, ok := taskConfigs[task.TaskID]
 			if !ok {
 				continue
+			}
+			if isNewServerTask(task.TaskID) {
+				allowed, err := newServerTaskAllowed(ctx, queries, commanderID, task.TaskID, time.Now())
+				if err != nil {
+					return nil, err
+				}
+				if !allowed || config.SubType == TaskSubShipLevel {
+					continue
+				}
 			}
 			value, counted := progress(config.SubType, config.target, task.Progress)
 			if !counted {
@@ -778,6 +827,15 @@ type taskClaimed struct {
 
 // taskClaim is task id if the commander can claim it.
 func (game *Game) taskClaim(ctx context.Context, commanderID, id uint32) (taskClaimed, bool, error) {
+	if isNewServerTask(id) {
+		if _, err := game.syncNewServerTasks(ctx, commanderID, time.Now()); err != nil {
+			return taskClaimed{}, false, err
+		}
+		allowed, err := newServerTaskAllowed(ctx, game.DB.Queries, commanderID, id, time.Now())
+		if err != nil || !allowed {
+			return taskClaimed{}, false, err
+		}
+	}
 	config, ok := taskConfigs[id]
 	task, err := game.DB.GetTask(ctx, db.GetTaskParams{CommanderID: commanderID, TaskID: id})
 	if errors.Is(err, sql.ErrNoRows) {
@@ -786,7 +844,26 @@ func (game *Game) taskClaim(ctx context.Context, commanderID, id uint32) (taskCl
 	if err != nil {
 		return taskClaimed{}, false, err
 	}
+	if ok && manualShipLevelTask(config) && task.SubmitTime == 0 {
+		task.Progress, err = manualShipLevelProgress(ctx, game.DB.Queries, commanderID, config)
+		if err != nil {
+			return taskClaimed{}, false, err
+		}
+	}
+	if ok && researchRewardStateTask(id) && task.SubmitTime == 0 {
+		progress, err := researchRewardStateProgress(ctx, game.DB.Queries, commanderID, config)
+		if err != nil {
+			return taskClaimed{}, false, err
+		}
+		task.Progress = max(task.Progress, progress)
+	}
 	// a "Gather" task's progress is what the commander owns, paid on claim
+	if ok && manualStateTask(config) && task.SubmitTime == 0 {
+		task.Progress, err = manualStateProgress(ctx, game.DB.Queries, commanderID, config)
+		if err != nil {
+			return taskClaimed{}, false, err
+		}
+	}
 	reached := task.Progress >= config.TargetNum || taskGiveCost(config) != nil
 	ok = ok && task.SubmitTime == 0 && reached
 	drops := config.awards
@@ -818,8 +895,65 @@ func (game *Game) claimTasks(ctx context.Context, client *connection.Client, cla
 		}
 		var nextIDs []uint32
 		for _, claim := range claims {
-			if _, err := tx.SubmitTask(ctx, db.SubmitTaskParams{SubmitTime: now, CommanderID: client.CommanderID, TaskID: claim.task.TaskID}); err != nil {
+			// Recheck under the write transaction: another connection may have
+			// claimed this task or renewed its daily generation since taskClaim.
+			current, err := tx.GetTask(ctx, db.GetTaskParams{CommanderID: client.CommanderID, TaskID: claim.task.TaskID})
+			if err != nil {
 				return err
+			}
+			allowed, err := newServerTaskAllowed(ctx, tx.Queries, client.CommanderID, claim.task.TaskID, time.Unix(int64(now), 0))
+			if err != nil {
+				return err
+			}
+			if !allowed || current.SubmitTime != 0 || current.AcceptTime != claim.task.AcceptTime ||
+				(isNewServerTask(claim.task.TaskID) && current.Progress < claim.config.TargetNum) {
+				return errRefused
+			}
+			if manualStateTask(claim.config) {
+				value, err := manualStateProgress(ctx, tx.Queries, client.CommanderID, claim.config)
+				if err != nil {
+					return err
+				}
+				if value < claim.config.TargetNum {
+					return errRefused
+				}
+				if value != current.Progress {
+					if err := tx.SetTaskProgress(ctx, db.SetTaskProgressParams{CommanderID: client.CommanderID, TaskID: claim.task.TaskID, Progress: value}); err != nil {
+						return err
+					}
+				}
+			}
+			if manualShipLevelTask(claim.config) {
+				progress, err := manualShipLevelProgress(ctx, tx.Queries, client.CommanderID, claim.config)
+				if err != nil {
+					return err
+				}
+				if progress < claim.config.TargetNum {
+					return errRefused
+				}
+				if current.Progress != progress {
+					if err := tx.SetTaskProgress(ctx, db.SetTaskProgressParams{
+						CommanderID: client.CommanderID, TaskID: claim.task.TaskID, Progress: progress,
+					}); err != nil {
+						return err
+					}
+				}
+			}
+			updated, err := tx.SubmitTask(ctx, db.SubmitTaskParams{SubmitTime: now, CommanderID: client.CommanderID, TaskID: claim.task.TaskID})
+			if err != nil {
+				return err
+			}
+			if updated != 1 {
+				return errRefused
+			}
+			if blueprintOfTask[claim.task.TaskID] != 0 {
+				tx.event(TaskEvent{SubType: 99, Count: 1})
+			}
+			if isNewServerTask(claim.task.TaskID) {
+				current.SubmitTime = now
+				if err := tx.ArchiveNewServerClaim(ctx, current); err != nil {
+					return err
+				}
 			}
 			if err := tx.refluxTaskClaimed(claim.task.TaskID); err != nil {
 				return err
@@ -870,6 +1004,9 @@ func (game *Game) claimTasks(ctx context.Context, client *connection.Client, cla
 // (MiniGameTaskProgressUpdateCommand: event_type is the task's sub_type, e.g.
 // 2020 "visit the events page"), pushes it and replies.
 func (game *Game) handleClientTaskEvent(client *connection.Client, req *protobuf.CS_20016) error {
+	if !clientTaskSubType(req.GetEventType()) || req.GetEventCount() == 0 {
+		return client.Send(&protobuf.SC_20017{Result: result(errRefused)})
+	}
 	err := game.tx(context.Background(), client, func(tx *Tx) error {
 		tx.event(TaskEvent{SubType: req.GetEventType(), Target: req.GetEventTarget(), Count: req.GetEventCount()})
 		return nil

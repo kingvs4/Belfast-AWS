@@ -292,6 +292,7 @@ func (game *Game) finishGuildBoss(client *connection.Client, req *protobuf.CS_40
 		}
 		dealt := uint32(min(damage, uint64(state.op.BossHp-state.op.BossDamage)))
 		state.op.BossDamage += dealt
+		tx.event(TaskEvent{SubType: 401, Count: 1})
 		ended := state.op.BossDamage >= state.op.BossHp
 		if err := tx.DamageGuildBoss(ctx, db.DamageGuildBossParams{BossDamage: state.op.BossDamage, Ended: ended, ID: state.op.ID}); err != nil {
 			return err

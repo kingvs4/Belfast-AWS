@@ -158,6 +158,9 @@ func (game *Game) beginLimitChallenge(client *connection.Client, req *protobuf.C
 	if !open || !owned {
 		return client.Send(&protobuf.SC_40002{Result: result(errRefused)})
 	}
+	if id:=limitChallengeStages[req.GetData()];len(limitChallengeMonths[uint32(serverNow().Month())].Stage)>0 && id==limitChallengeMonths[uint32(serverNow().Month())].Stage[0] {
+		if err:=game.tx(ctx,client,func(tx *Tx)error{tx.event(TaskEvent{SubType:113,Count:1});return nil});err!=nil{return err}
+	}
 	return client.Send(&protobuf.SC_40002{Result: result(nil), Key: proto.Uint32(rand.Uint32N(10000))})
 }
 

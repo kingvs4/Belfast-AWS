@@ -460,6 +460,11 @@ func (game *Game) handleWorldPortShopping(client *connection.Client, req *protob
 		if err := tx.grantWorldDrops(state, drops); err != nil {
 			return err
 		}
+		if req.GetShopType() == worldShopPort && req.GetShopId() >= worldTempGoods {
+			tx.event(TaskEvent{SubType: 313, Count: 1})
+		} else {
+			tx.event(TaskEvent{SubType: 312, Count: 1})
+		}
 		return tx.saveWorldState(state)
 	})
 	if err != nil && !refused(err) {

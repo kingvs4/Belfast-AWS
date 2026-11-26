@@ -597,6 +597,7 @@ func (tx *Tx) claimMails(commander db.Commander, mails []db.Mail) ([]*protobuf.D
 	if err := tx.grantDrops(rest); err != nil {
 		return nil, err
 	}
+	tx.event(TaskEvent{SubType: 136, Count: uint32(len(mails))})
 	return mergeDrops(granted), nil
 }
 

@@ -302,8 +302,47 @@ func (game *Game) handleTracking13101(client *connection.Client, req *protobuf.C
 	if len(teams) == 0 {
 		return client.Send(&protobuf.SC_13102{Result: result(errRefused)})
 	}
+	submarines, err := checkSortieSubmarines(ctx, game.DB.Queries, client.CommanderID, template, req.GetFleet())
+	if refused(err) {
+		return client.Send(&protobuf.SC_13102{Result: result(err)})
+	}
+	if err != nil {
+		return err
+	}
 	session := &chapterSession{template: template, info: newChapter(template, teams, uint32(time.Now().Unix()))}
+	var subIDs []uint32
+	for _, team := range submarines {
+		subIDs = append(subIDs, team.GetShipList()...)
+	}
+	subShips, err := shipsByID(ctx, game.DB.Queries, client.CommanderID, subIDs)
+	if err != nil {
+		return err
+	}
+	bonuses,err:=chapterSubmarineEquipment(ctx,game.DB.Queries,client.CommanderID,subShips)
+	if err!=nil{return err}
+	if err := addChapterSubmarines(session.info, template, submarines, subShips,bonuses); err != nil {
+		return client.Send(&protobuf.SC_13102{Result: result(err)})
+	}
+	if req.GetLoopFlag()>1 {return client.Send(&protobuf.SC_13102{Result:result(errRefused)})}
+	if req.GetLoopFlag()==1 {
+		progress,err:=chapterProgress(ctx,game.DB.Queries,client.CommanderID,template.id)
+		if err!=nil{return err}
+		if progress.Progress<100 {return client.Send(&protobuf.SC_13102{Result:result(errRefused)})}
+		session.info.LoopFlag=proto.Uint32(1)
+	}
 	err = game.tx(ctx, client, func(tx *Tx) error {
+		// Recheck under the write lock: a duplicate/pipelined sortie must not
+		// replace the current map, refill its ammo, erase a battle or spend oil.
+		current, err := loadChapter(ctx, tx.Queries, client.CommanderID)
+		if err != nil {
+			return err
+		}
+		if current != nil {
+			return errRefused
+		}
+		if err := tx.DeleteCampaignBattleBeginning(ctx, client.CommanderID); err != nil {
+			return err
+		}
 		if err := tx.SpendResource(ResourceOil, template.oil); err != nil {
 			return err
 		}
@@ -338,38 +377,58 @@ func opReply(err error) *protobuf.SC_13104 {
 // show levelScene_operation and resync with OpRequest.
 func (game *Game) handleChapterOp(client *connection.Client, req *protobuf.CS_13103) error {
 	ctx := context.Background()
-	session, err := loadChapter(ctx, game.DB.Queries, client.CommanderID)
-	if err != nil {
-		return err
-	}
-	if session == nil {
-		return client.Send(opReply(errRefused))
+	if req.GetAct() == opRetreat {
+		return game.retreat(ctx, client, req.GetGroupId(), req.GetActArg_1() == 1)
 	}
 	reply := opReply(nil)
-	switch req.GetAct() {
-	case opRetreat:
-		return game.retreat(ctx, client, session, req.GetGroupId(), req.GetActArg_1() == 1)
-	case opMove:
-		reply = session.move(req.GetGroupId(), req.GetActArg_1(), req.GetActArg_2())
-	case opAmbush:
-		var fleet fleetEvasion
-		if group := session.group(req.GetGroupId()); group != nil && req.GetActArg_1() == 1 {
-			if fleet, err = groupEvasion(ctx, game.DB.Queries, client.CommanderID, group); err != nil {
-				return err
-			}
-		}
-		reply = session.answerAmbush(req.GetGroupId(), req.GetActArg_1(), fleet)
-	case opEnemyRound:
-		session.info.Round = proto.Uint32(session.info.GetRound() + 1)
-	case opSubState:
-		session.info.IsSubmarineAutoAttack = proto.Uint32(req.GetActArg_1())
-	case opRequest:
-		reply = session.resync(req.GetGroupId())
-	}
-	if reply.GetResult() == 0 {
-		if err := session.save(ctx, game.DB.Queries, client.CommanderID); err != nil {
+	err := game.DB.InTx(ctx, func(queries *db.Queries) error {
+		// The map is read and saved in one transaction. A pre-transaction
+		// snapshot could otherwise overwrite a completed battle or a retreat.
+		session, err := loadChapter(ctx, queries, client.CommanderID)
+		if err != nil {
 			return err
 		}
+		if session == nil {
+			return errRefused
+		}
+		if req.GetAct() == opRequest {
+			reply = session.resync(req.GetGroupId())
+			return nil // resync is not a map mutation, also during a battle
+		}
+		if err := refusePendingCampaignBattle(ctx, queries, client.CommanderID); err != nil {
+			return err
+		}
+		switch req.GetAct() {
+		case opMove:
+			reply = session.move(req.GetGroupId(), req.GetActArg_1(), req.GetActArg_2())
+		case opAmbush:
+			var fleet fleetEvasion
+			if group := session.group(req.GetGroupId()); group != nil && req.GetActArg_1() == 1 {
+				if fleet, err = groupEvasion(ctx, queries, client.CommanderID, group); err != nil {
+					return err
+				}
+			}
+			reply = session.answerAmbush(req.GetGroupId(), req.GetActArg_1(), fleet)
+		case opEnemyRound:
+			session.info.Round = proto.Uint32(session.info.GetRound() + 1)
+		case opSubState:
+			if req.GetActArg_1() > 1 || len(session.info.SubmarineGroupList) == 0 {
+				return errRefused
+			}
+			session.info.IsSubmarineAutoAttack = proto.Uint32(req.GetActArg_1())
+		default:
+			return errRefused // unimplemented actions must not report success
+		}
+		if reply.GetResult() != 0 {
+			return errRefused
+		}
+		return session.save(ctx, queries, client.CommanderID)
+	})
+	if refused(err) {
+		return client.Send(opReply(errRefused))
+	}
+	if err != nil {
+		return err
 	}
 	return client.Send(reply)
 }
@@ -381,24 +440,48 @@ func (game *Game) handleChapterOp(client *connection.Client, req *protobuf.CS_13
 // A win the client ends on uninterrupted Auto-Repeat (act_arg_1 1) sets the
 // stage's Operational Handover record (recordChapterAuto), sent back as
 // auto_battle_time_update.
-func (game *Game) retreat(ctx context.Context, client *connection.Client, session *chapterSession, groupID uint32, autoRepeat bool) error {
-	if groupID != 0 && len(session.info.MainGroupList) > 1 {
-		groups := session.info.MainGroupList[:0]
-		for _, group := range session.info.MainGroupList {
-			if group.GetId() != groupID {
-				groups = append(groups, group)
-			}
-		}
-		session.info.MainGroupList = groups
-		if err := session.save(ctx, game.DB.Queries, client.CommanderID); err != nil {
-			return err
-		}
-		return client.Send(opReply(nil))
-	}
+func (game *Game) retreat(ctx context.Context, client *connection.Client, groupID uint32, autoRepeat bool) error {
 	reply := opReply(nil)
 	err := game.tx(ctx, client, func(tx *Tx) error {
 		queries := tx.Queries
+		session, err := loadChapter(ctx, queries, client.CommanderID)
+		if err != nil {
+			return err
+		}
+		if session == nil {
+			return errRefused
+		}
+		if groupID != 0 {
+			if err := refusePendingCampaignBattle(ctx, queries, client.CommanderID); err != nil {
+				return err
+			}
+			// ChapterOpRoutine.doRetreat removes the requested fleet, including
+			// a submarine. It must not end the map just because only one
+			// surface fleet remains, and an unknown/replayed ID is invalid.
+			for i, group := range session.info.SubmarineGroupList {
+				if group.GetId() == groupID {
+					session.info.SubmarineGroupList = slices.Delete(session.info.SubmarineGroupList, i, i+1)
+					return session.save(ctx, queries, client.CommanderID)
+				}
+			}
+			group := session.group(groupID)
+			if group == nil {
+				return errRefused
+			}
+			if len(session.info.MainGroupList) > 1 {
+				session.info.MainGroupList = slices.DeleteFunc(session.info.MainGroupList, func(g *protobuf.GROUPINCHAPTER_P13) bool { return g.GetId() == groupID })
+				return session.save(ctx, queries, client.CommanderID)
+			}
+		}
+		if err := queries.DeleteCampaignBattleBeginning(ctx, client.CommanderID); err != nil {
+			return err
+		}
 		if session.won() {
+			if session.template.fleetType == chapterCustomFleet && session.template.mapID >= 201 && session.template.mapID <= 299 {
+				tx.event(TaskEvent{SubType: TaskSubHardChapter, Count: 1})
+				tx.event(TaskEvent{SubType:182,Target:10101,Count:1})
+			}
+			if session.info.GetLoopFlag()==1 {tx.event(TaskEvent{SubType:1024,Count:1})}
 			if autoRepeat {
 				seconds, err := recordChapterAuto(tx, session, time.Now())
 				if err != nil {
@@ -429,6 +512,9 @@ func (game *Game) retreat(ctx context.Context, client *connection.Client, sessio
 		}
 		return queries.DeleteChapterState(ctx, client.CommanderID)
 	})
+	if refused(err) {
+		return client.Send(opReply(errRefused))
+	}
 	if err != nil {
 		return err
 	}
@@ -656,6 +742,12 @@ func (session *chapterSession) resync(groupID uint32) *protobuf.SC_13104 {
 		reply.MovePath = []*protobuf.CHAPTERCELLPOS_P13{cellPos(group.GetPos().GetRow(), group.GetPos().GetColumn())}
 		reply.ShipUpdate = group.ShipList
 	}
+	for _, group := range session.info.SubmarineGroupList {
+		if group.GetId() == groupID {
+			reply.MovePath = []*protobuf.CHAPTERCELLPOS_P13{proto.CloneOf(group.Pos)}
+			reply.ShipUpdate = group.ShipList
+		}
+	}
 	reply.MapUpdate = session.info.CellList
 	reply.CellFlagList = session.info.CellFlagList
 	return reply
@@ -669,12 +761,20 @@ func (session *chapterSession) resync(groupID uint32) *protobuf.SC_13104 {
 // (ChapterLevelData:writeBack), and the capture's 1-1 reply only has the boss.
 func (game *Game) handleChapterBattleResult(client *connection.Client, req *protobuf.CS_13106) error {
 	ctx := context.Background()
-	session, err := loadChapter(ctx, game.DB.Queries, client.CommanderID)
-	if err != nil {
-		return err
-	}
 	reply := &protobuf.SC_13105{}
-	if session != nil {
+	err := game.DB.InTx(ctx, func(queries *db.Queries) error {
+		session, err := loadChapter(ctx, queries, client.CommanderID)
+		if err != nil || session == nil {
+			return err
+		}
+		if err := refusePendingCampaignBattle(ctx, queries, client.CommanderID); err != nil {
+			// SC_13105 has no result field. Before settlement this is a
+			// read-only empty update, not permission to spawn a new wave.
+			if refused(err) {
+				return nil
+			}
+			return err
+		}
 		for _, cell := range session.spawnWave() {
 			reply.MapUpdate = append(reply.MapUpdate, proto.CloneOf(cell))
 		}
@@ -682,10 +782,12 @@ func (game *Game) handleChapterBattleResult(client *connection.Client, req *prot
 			reply.MapUpdate = append(reply.MapUpdate, proto.CloneOf(cell))
 		}
 		if len(reply.MapUpdate) > 0 {
-			if err := session.save(ctx, game.DB.Queries, client.CommanderID); err != nil {
-				return err
-			}
+			return session.save(ctx, queries, client.CommanderID)
 		}
+		return nil
+	})
+	if err != nil {
+		return err
 	}
 	return client.Send(reply)
 }

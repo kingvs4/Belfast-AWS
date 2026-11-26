@@ -47,6 +47,7 @@ type chapterTemplate struct {
 	oil          uint32 // oil spent to sortie
 	time         uint32 // seconds the sortie stays open
 	ammoTotal    uint32
+	ammoSubmarine uint32 // chapter_template.ammo_submarine, added to sub ship ammo
 	progressBoss uint32 // progress gained per boss kill
 	grids        []chapterGrid
 	enemies      []weightedExpedition // expedition_id_weight_list
@@ -85,6 +86,7 @@ type chapterConfig struct {
 	Oil          uint32 `json:"oil"`
 	Time         uint32 `json:"time"`
 	AmmoTotal    uint32 `json:"ammo_total"`
+	AmmoSubmarine uint32 `json:"ammo_submarine"`
 	ProgressBoss uint32 `json:"progress_boss"`
 	// [row, column, walkable, kind], walkable a boolean or 0/1
 	Grids                  [][4]any   `json:"grids"`
@@ -240,6 +242,7 @@ func loadChapterData() error {
 			oil:          row.Oil,
 			time:         row.Time,
 			ammoTotal:    row.AmmoTotal,
+			ammoSubmarine: row.AmmoSubmarine,
 			progressBoss: row.ProgressBoss,
 			bosses:       row.BossExpeditionID,
 			bossRefresh:  row.BossRefresh,

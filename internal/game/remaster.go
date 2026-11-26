@@ -248,6 +248,7 @@ func (game *Game) handleRemasterTickets(client *connection.Client, req *protobuf
 			return errRefused
 		}
 		state.ClaimedDay = startOfDay(now).Unix()
+		tx.event(TaskEvent{SubType: 134, Count: 1})
 		state.Tickets = max(state.Tickets, min(state.Tickets+remasterTicketDaily, remasterTicketMax))
 		return tx.SaveRemasterState(ctx, db.SaveRemasterStateParams(state))
 	})

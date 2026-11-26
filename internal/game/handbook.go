@@ -11,6 +11,7 @@ import (
 
 	"github.com/ggmolly/belfast/internal/connection"
 	"github.com/ggmolly/belfast/internal/db"
+	"github.com/ggmolly/belfast/internal/gamedata"
 	"github.com/ggmolly/belfast/internal/protobuf"
 )
 
@@ -105,14 +106,43 @@ func (game *Game) handleHandbookGetTasks(client *connection.Client, req *protobu
 	slices.Reverse(tasks)
 	var added *protobuf.SC_20003
 	err := game.DB.InTx(ctx, func(queries *db.Queries) error {
+		finished, err := queries.ListHandbookFinished(ctx, client.CommanderID)
+		if err != nil {
+			return err
+		}
+		claimed := map[uint32]bool{}
+		for _, task := range finished {
+			claimed[task.TaskID] = true
+		}
+		submitted, err := queries.ListSubmittedTasks(ctx, client.CommanderID)
+		if err != nil {
+			return err
+		}
+		for _, task := range submitted {
+			claimed[task.TaskID] = true
+		}
+		required := slices.Clone(page.Unlock)
+		if len(page.TaskList[index]) > 1 {
+			required = append(required, page.TaskList[index][1]...)
+		}
+		for _, id := range tasks {
+			required = append(required, gamedata.IDs(taskConfigs[id].OpenNeed)...)
+		}
+		for _, id := range required {
+			if !claimed[id] {
+				return errRefused
+			}
+		}
 		if err := queries.CreateHandbookPage(ctx, db.CreateHandbookPageParams{CommanderID: client.CommanderID, PageID: page.ID}); err != nil {
 			return err
 		}
-		var err error
 		added, err = acceptTasks(ctx, queries, client.CommanderID, tasks, uint32(time.Now().Unix()))
 		return err
 	})
 	if err != nil {
+		if refused(err) {
+			return client.Send(&protobuf.SC_22303{Result: result(err)})
+		}
 		return err
 	}
 	if added != nil {

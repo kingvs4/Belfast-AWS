@@ -16,6 +16,7 @@ type taskConfig struct {
 	IsHead       uint32          `json:"is_head"` // first task of its chain
 	SubType      uint32          `json:"sub_type"`
 	TargetID     json.RawMessage `json:"target_id"`
+	TargetID2    json.RawMessage `json:"target_id_2"`
 	TargetNum    uint32          `json:"target_num"`
 	AwardDisplay json.RawMessage `json:"award_display"`
 	AwardChoice  json.RawMessage `json:"award_choice"`
@@ -178,7 +179,15 @@ func loadTaskData() error {
 		weeklyTaskIDsBySubType[config.SubType] = append(weeklyTaskIDsBySubType[config.SubType], id)
 	}
 	taskActivities = nil
+	newServerTaskOwners = map[uint32]bool{}
 	for id, config := range activityConfigs {
+		if config.Type == activityTypeNewServerTasks {
+			config.tasks = gamedata.IDs(config.ConfigData)
+			activityConfigs[id] = config
+			for _, task := range config.tasks {
+				newServerTaskOwners[task] = true
+			}
+		}
 		if !taskActivityTypes[config.Type] && config.Type != activityTypeTaskList {
 			continue
 		}

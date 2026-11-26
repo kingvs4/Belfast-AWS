@@ -89,6 +89,7 @@ func (tx *Tx) transformEquipment(equipID, upgradeID uint32) (uint32, error) {
 	if err := tx.AddResource(ResourceGold, equipReturns[equipID].Gold); err != nil {
 		return 0, err
 	}
+	tx.event(TaskEvent{SubType: 46, Count: 1})
 	return upgrade.To, nil
 }
 

@@ -77,6 +77,7 @@ func (tx *Tx) grantDrops(drops []*protobuf.DROPINFO) error {
 				return err
 			}
 		case kind == dropTypeEquipSkin:
+			tx.event(TaskEvent{SubType: 47, Count: count})
 			if err := tx.AddEquipSkin(id, count); err != nil {
 				return err
 			}

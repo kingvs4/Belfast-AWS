@@ -54,7 +54,8 @@ type itemUseConfig struct {
 
 // itemUse is an item_data_statistics usage with its usage_arg read.
 type itemUse struct {
-	usage string
+	usage   string
+	techBox bool
 	// usage_drop, usgae_drop_template: what one item gives. The drop
 	// tables are server-side; display_icon lists the contents the client
 	// shows, and a template's usage_arg [drop, gold, oil] its resources
@@ -316,7 +317,7 @@ func readItemUses(items map[uint32]itemConfig, gear []packGear) {
 	var unread []uint32 // tech packs whose text gives no draw
 	for id, row := range items {
 		readItemCompose(id, row.itemUseConfig)
-		use := itemUse{usage: row.Usage}
+		use := itemUse{usage: row.Usage, techBox: row.Type == itemTypeEquipBox && techPackNation(id, row, items) != 0}
 		var icons, args [][]uint32
 		_ = json.Unmarshal(row.DisplayIcon, &icons)
 		switch row.Usage {
@@ -520,6 +521,9 @@ func (tx *Tx) useItem(id, count uint32, arg []uint32) ([]*protobuf.DROPINFO, err
 	}
 	if err := tx.SpendItem(id, count); err != nil {
 		return nil, err
+	}
+	if use.techBox {
+		tx.event(TaskEvent{SubType: TaskSubOpenTechBox, Target: id, Count: count})
 	}
 	return drops, tx.grantDrops(drops)
 }

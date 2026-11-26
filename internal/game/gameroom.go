@@ -353,6 +353,7 @@ func (game *Game) handleGameRoomSuccess(client *connection.Client, req *protobuf
 			return err
 		}
 		tickets := min(room.gameRoomTickets(req.GetScore())*times, monthLeft, holdLeft)
+		tx.event(TaskEvent{SubType: 137, Count: tickets})
 		drops = []*protobuf.DROPINFO{dropInfo(dropTypeResource, room.AddType, tickets)}
 		if err := tx.grantDrops(drops); err != nil {
 			return err

@@ -10,6 +10,7 @@ import (
 	"embed"
 	"fmt"
 	"io/fs"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -34,6 +35,11 @@ type Store struct {
 // the same rows (a guild's) wait on busy_timeout instead of one failing on
 // a stale snapshot.
 func Open(path string) (*Store, error) {
+	// A private higher-version save must be rejected before writable connection
+	// pragmas or extension schemas. Never lower user_version to force it open.
+	if err := rejectNewerSave(path); err != nil {
+		return nil, err
+	}
 	conn, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=busy_timeout(5000)&_txlock=immediate")
 	if err != nil {
 		return nil, err
@@ -42,8 +48,27 @@ func Open(path string) (*Store, error) {
 		conn.Close()
 		return nil, err
 	}
+	if err := createNewServerTaskSchema(conn); err != nil {
+		conn.Close()
+		return nil, err
+	}
+	if err := createCatTutorialSchema(conn); err != nil {
+		conn.Close()
+		return nil, err
+	}
+	if err := createCampaignBattleSchema(conn); err != nil {
+		conn.Close()
+		return nil, err
+	}
+	if err := createWorldBossSocialSchema(conn); err != nil {
+		conn.Close()
+		return nil, err
+	}
 	return &Store{Queries: New(conn), conn: conn}, nil
 }
+
+// Close releases the database handles, including for isolated regression tests.
+func (store *Store) Close() error { return store.conn.Close() }
 
 // InTx runs fn in a transaction, committed if fn returns nil.
 func (store *Store) InTx(ctx context.Context, fn func(*Queries) error) error {
@@ -70,6 +95,13 @@ func migrate(conn *sql.DB) error {
 		return err
 	}
 	sort.Strings(names)
+	maximum, err := supportedSchemaVersion()
+	if err != nil {
+		return err
+	}
+	if version > maximum {
+		return fmt.Errorf("database schema %d is newer than supported %d; save not migrated or downgraded", version, maximum)
+	}
 	for _, name := range names {
 		number, err := strconv.Atoi(strings.SplitN(strings.TrimPrefix(name, "migrations/"), "_", 2)[0])
 		if err != nil {
@@ -98,6 +130,50 @@ func migrate(conn *sql.DB) error {
 		if err := tx.Commit(); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+func supportedSchemaVersion() (int, error) {
+	names, err := fs.Glob(migrations, "migrations/*.sql")
+	if err != nil {
+		return 0, err
+	}
+	maximum := 0
+	for _, name := range names {
+		number, err := strconv.Atoi(strings.SplitN(strings.TrimPrefix(name, "migrations/"), "_", 2)[0])
+		if err != nil {
+			return 0, fmt.Errorf("migration %s: name must start with its number", name)
+		}
+		maximum = max(maximum, number)
+	}
+	if maximum == 0 {
+		return 0, fmt.Errorf("no supported database migrations")
+	}
+	return maximum, nil
+}
+
+func rejectNewerSave(path string) error {
+	if _, err := os.Stat(path); os.IsNotExist(err) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	maximum, err := supportedSchemaVersion()
+	if err != nil {
+		return err
+	}
+	conn, err := sql.Open("sqlite", "file:"+path+"?mode=ro&_pragma=query_only(1)")
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	var version int
+	if err := conn.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
+		return err
+	}
+	if version > maximum {
+		return fmt.Errorf("database schema %d is newer than supported %d; refusing writable open, preserve the original save", version, maximum)
 	}
 	return nil
 }

@@ -89,6 +89,7 @@ func (game *Game) handlePropose(client *connection.Client, req *protobuf.CS_1203
 			if err := tx.ProposeShip(tx.ctx, db.ProposeShipParams{Propose: ship.Propose, ID: ship.ID, CommanderID: tx.commanderID}); err != nil {
 				return err
 			}
+			tx.event(TaskEvent{SubType: TaskSubResearchOath, Count: 1})
 			if raised, err := raiseShipGroup(tx.ctx, tx.Queries, ship); err != nil {
 				return err
 			} else if raised {

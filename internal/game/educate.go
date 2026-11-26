@@ -1195,6 +1195,7 @@ func (game *Game) educateTx(client *connection.Client, fn func(tx *Tx, state *ed
 		if err := fn(tx, state); err != nil {
 			return err
 		}
+		tx.event(TaskEvent{SubType: 1005, Target: 2000000, Count: 1})
 		return saveEducate(ctx, tx.Queries, client.CommanderID, state)
 	})
 }

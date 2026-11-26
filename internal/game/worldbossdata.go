@@ -94,6 +94,7 @@ func loadWorldBossData() error {
 	if err != nil {
 		return err
 	}
+	if err := loadWorldBossAssistData(); err != nil { return err }
 	if len(current) < 3 || len(past) < 3 || len(worldBossOil) == 0 {
 		return gamedata.Missing("gameset", "META Showdown tickets / oil")
 	}

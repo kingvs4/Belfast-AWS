@@ -66,6 +66,7 @@ func (game *Game) Register() {
 	}
 	// the player, settings and guild
 	packets.Handle(game.handleLoadPlayerData)
+	packets.Handle(game.handleManualHeartbeat)
 	// the backyard
 	packets.Handle(game.handleDormPopEvents)
 	packets.Handle(game.handleBackyardVisitor)
@@ -137,6 +138,7 @@ func (game *Game) Register() {
 	packets.Handle(game.handleMetaPTData)
 	packets.Handle(game.handleMetaPTAward)
 	packets.Handle(game.handleWorldBoss)
+	packets.Handle(game.handleOtherWorldBossList)
 	packets.Handle(game.handleWorldBossRank)
 	packets.Handle(game.handleWorldBossSupport)
 	packets.Handle(game.handleWorldBossAward)
@@ -781,6 +783,20 @@ func (game *Game) handleLoadPlayerData(client *connection.Client, req *protobuf.
 		return err
 	}
 	now := time.Now()
+	if _, err := game.syncNewServerTasks(ctx, commander.ID, now); err != nil {
+		return err
+	}
+	if err := game.DB.InTx(ctx, func(q *db.Queries) error {
+		if _, err := syncManualStateTasks(ctx, q, commander.ID); err != nil {
+			return err
+		}
+		if _, err := syncResearchRewardStateTasks(ctx, q, commander.ID); err != nil {
+			return err
+		}
+		return recoverFirstCatTutorial(ctx, q, commander.ID, now.Unix())
+	}); err != nil {
+		return err
+	}
 	if req.GetTimestamp() == 0 {
 		// a login, not a reconnect (timestamp 1): the secondary password
 		// is asked again

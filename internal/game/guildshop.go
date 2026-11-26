@@ -320,5 +320,10 @@ func (tx *Tx) buyGuildGoods(id, index uint32, selected []*protobuf.GUILD_SHOP_IN
 		return nil, err
 	}
 	err = tx.AddGuildShopPurchase(tx.ctx, db.AddGuildShopPurchaseParams{CommanderID: tx.commanderID, Slot: index, Count: total})
+	if err == nil && goods.Type == dropTypeShip {
+		for _, drop := range drops {
+			tx.event(TaskEvent{SubType: TaskSubGuildShopShip, Target: drop.GetId(), Count: drop.GetNumber()})
+		}
+	}
 	return drops, err
 }
