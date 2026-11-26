@@ -10,6 +10,7 @@ import (
 
 	"github.com/ggmolly/belfast/internal/connection"
 	"github.com/ggmolly/belfast/internal/db"
+	"github.com/ggmolly/belfast/internal/gamedata"
 	"github.com/ggmolly/belfast/internal/protobuf"
 	"github.com/ggmolly/belfast/internal/region"
 	"google.golang.org/protobuf/proto"
@@ -42,6 +43,37 @@ func newServerFixture(t *testing.T) (*Game, db.Commander, time.Time) {
 	return &Game{DB: store}, commander, now
 }
 
+// pinNewServerWindow widens activity 8120's window so that both the fixtures'
+// fixed day (2026-11-11) and the machine's real clock fall inside it.
+//
+// Why this exists: the handlers under test (taskList, applyTaskEvents,
+// taskClaim, Game.commit) read time.Now(), while most fixtures pin 2026-11-11
+// and the shipped CN data closes 8120 on 2026-11-18 23:59:59. Run after that
+// date, the activity looks expired and those assertions fail for a reason that
+// has nothing to do with the code under test. This only widens the window
+// inside the test process; no production behaviour and no shipped data change.
+//
+// Tests that assert the timer's own behaviour (for example
+// TestNewServerWindowUsesCommanderAndTimer) must NOT call this.
+func pinNewServerWindow(t *testing.T) {
+	t.Helper()
+	original, ok := activityConfigs[8120]
+	if !ok {
+		t.Fatal("activity 8120 is not configured")
+	}
+	pinned := original
+	pinned.Time = gamedata.Window{
+		Start: time.Date(2020, 1, 1, 0, 0, 0, 0, region.Zone()),
+		End:   time.Date(2035, 1, 1, 0, 0, 0, 0, region.Zone()),
+		NewUser: &gamedata.NewUser{
+			Since: time.Date(2020, 1, 1, 0, 0, 0, 0, region.Zone()),
+			Days:  21,
+		},
+	}
+	activityConfigs[8120] = pinned
+	t.Cleanup(func() { activityConfigs[8120] = original })
+}
+
 func celebrationIDs(t *testing.T) []uint32 {
 	t.Helper()
 	config := activityConfigs[8120]
@@ -58,6 +90,7 @@ func celebrationIDs(t *testing.T) []uint32 {
 
 func TestNewServerStarterGetsAllTasks(t *testing.T) {
 	game, commander, _ := newServerFixture(t)
+	pinNewServerWindow(t)
 	ctx := context.Background()
 	if err := game.DB.InTx(ctx, func(q *db.Queries) error {
 		return grantTasksStarter(newTx(ctx, q, commander.ID), commander)
@@ -81,6 +114,7 @@ func TestNewServerStarterGetsAllTasks(t *testing.T) {
 
 func TestNewServerClaimedTaskIsListed(t *testing.T) {
 	game, commander, now := newServerFixture(t)
+	pinNewServerWindow(t)
 	ctx := context.Background()
 	if _, err := acceptTasks(ctx, game.DB.Queries, commander.ID, celebrationIDs(t), uint32(now.Unix())); err != nil {
 		t.Fatal(err)
@@ -276,6 +310,7 @@ func TestNewServerSeparateCommandersAndUnrelatedTask(t *testing.T) {
 
 func TestNewServerEventsCoverTaskSubtypes(t *testing.T) {
 	game, player, now := newServerFixture(t)
+	pinNewServerWindow(t)
 	fixtureSync(t, game, player.ID, now)
 	events := []TaskEvent{
 		{SubType: TaskSubDefeatBoss, Count: 3}, {SubType: TaskSubBuild, Count: 1},
@@ -339,6 +374,7 @@ func TestNewServerWindowUsesCommanderAndTimer(t *testing.T) {
 
 func TestNewServerRealLessonHandlerCountsOnlySuccess(t *testing.T) {
 	game, player, now := newServerFixture(t)
+	pinNewServerWindow(t)
 	fixtureSync(t, game, player.ID, now)
 	oldBooks, oldSkills, oldExp := lessonBooks, skills, skillNeedExp
 	t.Cleanup(func() { lessonBooks, skills, skillNeedExp = oldBooks, oldSkills, oldExp })
@@ -373,6 +409,7 @@ func TestNewServerRealLessonHandlerCountsOnlySuccess(t *testing.T) {
 
 func TestNewServerRealCatHandlerCountsOnlySuccess(t *testing.T) {
 	game, player, now := newServerFixture(t)
+	pinNewServerWindow(t)
 	fixtureSync(t, game, player.ID, now)
 	oldPools, oldCandidates, oldTimes, oldCount := meowfficerPools, meowfficerCandidates, meowfficerTimes, meowfficerBoxCount
 	t.Cleanup(func() {
@@ -471,6 +508,7 @@ func TestNewServerConcurrentClaimsPayOnce(t *testing.T) {
 // between setup and the handler under test.
 func newServerClaimFixture(t *testing.T) (*Game, db.Commander, time.Time) {
 	game, _, _ := newServerFixture(t)
+	pinNewServerWindow(t)
 	now := time.Now().In(region.Zone())
 	player, err := game.DB.CreateCommander(context.Background(), db.CreateCommanderParams{
 		AccountID: 67890, Name: "CurrentDayFixture", StarterShip: 101171, RegisteredAt: now.Add(-time.Minute).Unix(),
