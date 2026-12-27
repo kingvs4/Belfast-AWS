@@ -1,0 +1,546 @@
+{
+ "1001": {
+  "id": 1001,
+  "name": "EP1-1 从零开始的冒险",
+  "type": 1,
+  "pre_event": 0,
+  "story_type": 1,
+  "mode": 1
+ },
+ "1002": {
+  "id": 1002,
+  "name": "EP1-2 初始之森的战斗",
+  "type": 1,
+  "pre_event": 1001,
+  "story_type": 2,
+  "mode": 1
+ },
+ "1003": {
+  "id": 1003,
+  "name": "EP1-3 别样的新手村",
+  "type": 1,
+  "pre_event": 1002,
+  "story_type": 1,
+  "mode": 1
+ },
+ "1004": {
+  "id": 1004,
+  "name": "EP1-4 王都与国王",
+  "type": 1,
+  "pre_event": 1003,
+  "story_type": 1,
+  "mode": 1
+ },
+ "1005": {
+  "id": 1005,
+  "name": "EP2-1 王都采购",
+  "type": 1,
+  "pre_event": 1004,
+  "story_type": 1,
+  "mode": 1
+ },
+ "1006": {
+  "id": 1006,
+  "name": "EP2-2 无尽树海的深处",
+  "type": 1,
+  "pre_event": 1005,
+  "story_type": 1,
+  "mode": 1
+ },
+ "1007": {
+  "id": 1007,
+  "name": "EP2-3 村落的药剂师",
+  "type": 1,
+  "pre_event": 1006,
+  "story_type": 1,
+  "mode": 1
+ },
+ "1008": {
+  "id": 1008,
+  "name": "EP2-4 高塔的魔女",
+  "type": 1,
+  "pre_event": 1007,
+  "story_type": 2,
+  "mode": 1
+ },
+ "1009": {
+  "id": 1009,
+  "name": "EP2-5 传说中的英雄",
+  "type": 1,
+  "pre_event": 1008,
+  "story_type": 2,
+  "mode": 1
+ },
+ "1010": {
+  "id": 1010,
+  "name": "EP3-1 来自天上的敌人",
+  "type": 1,
+  "pre_event": 1009,
+  "story_type": 2,
+  "mode": 1
+ },
+ "1011": {
+  "id": 1011,
+  "name": "EP3-2 救援弗里德村",
+  "type": 1,
+  "pre_event": 1010,
+  "story_type": 1,
+  "mode": 1
+ },
+ "1012": {
+  "id": 1012,
+  "name": "EP3-3 守望长城攻防战",
+  "type": 1,
+  "pre_event": 1011,
+  "story_type": 2,
+  "mode": 1
+ },
+ "1013": {
+  "id": 1013,
+  "name": "EP3-4 庆功宴",
+  "type": 1,
+  "pre_event": 1012,
+  "story_type": 1,
+  "mode": 1
+ },
+ "1014": {
+  "id": 1014,
+  "name": "EP4-1 枯萎森林的圣女",
+  "type": 1,
+  "pre_event": 1013,
+  "story_type": 2,
+  "mode": 1
+ },
+ "1015": {
+  "id": 1015,
+  "name": "EP4-2 猎人的往昔",
+  "type": 1,
+  "pre_event": 1014,
+  "story_type": 1,
+  "mode": 1
+ },
+ "1016": {
+  "id": 1016,
+  "name": "EP4-3 遗迹的守护者",
+  "type": 1,
+  "pre_event": 1015,
+  "story_type": 2,
+  "mode": 1
+ },
+ "1017": {
+  "id": 1017,
+  "name": "EP4-4 尘封的真相",
+  "type": 1,
+  "pre_event": 1016,
+  "story_type": 1,
+  "mode": 1
+ },
+ "1018": {
+  "id": 1018,
+  "name": "EP4-5 东方据点之战",
+  "type": 1,
+  "pre_event": 1017,
+  "story_type": 1,
+  "mode": 1
+ },
+ "1019": {
+  "id": 1019,
+  "name": "EP4-6 西方据点之战",
+  "type": 1,
+  "pre_event": 1018,
+  "story_type": 1,
+  "mode": 1
+ },
+ "1020": {
+  "id": 1020,
+  "name": "EP4-7 中部据点之战",
+  "type": 1,
+  "pre_event": 1019,
+  "story_type": 2,
+  "mode": 1
+ },
+ "1021": {
+  "id": 1021,
+  "name": "EP5-1 军械库之战",
+  "type": 1,
+  "pre_event": 1020,
+  "story_type": 2,
+  "mode": 1
+ },
+ "1022": {
+  "id": 1022,
+  "name": "EP5-2 补给站之战",
+  "type": 1,
+  "pre_event": 1021,
+  "story_type": 1,
+  "mode": 1
+ },
+ "1023": {
+  "id": 1023,
+  "name": "EP5-3 来自王都的天使",
+  "type": 1,
+  "pre_event": 1022,
+  "story_type": 1,
+  "mode": 1
+ },
+ "1024": {
+  "id": 1024,
+  "name": "EP5-4 巨炎龙讨伐战",
+  "type": 1,
+  "pre_event": 1023,
+  "story_type": 2,
+  "mode": 1
+ },
+ "1025": {
+  "id": 1025,
+  "name": "EP5-5 最终魔王讨伐战",
+  "type": 1,
+  "pre_event": 1024,
+  "story_type": 2,
+  "mode": 1
+ },
+ "1026": {
+  "id": 1026,
+  "name": "EP5-6 在那之后的故事",
+  "type": 1,
+  "pre_event": 1025,
+  "story_type": 1,
+  "mode": 1
+ },
+ "2001": {
+  "id": 2001,
+  "name": "委托-修缮城墙 ",
+  "type": 2,
+  "pre_event": 0,
+  "story_type": 1,
+  "mode": 2
+ },
+ "2002": {
+  "id": 2002,
+  "name": "委托-探索遗迹",
+  "type": 2,
+  "pre_event": 0,
+  "story_type": 1,
+  "mode": 2
+ },
+ "2003": {
+  "id": 2003,
+  "name": "委托-要塞驻守 ",
+  "type": 2,
+  "pre_event": 0,
+  "story_type": 1,
+  "mode": 2
+ },
+ "2004": {
+  "id": 2004,
+  "name": "委托-潜入魔王补给站 ",
+  "type": 2,
+  "pre_event": 0,
+  "story_type": 1,
+  "mode": 2
+ },
+ "2005": {
+  "id": 2005,
+  "name": "委托-炎狱山脉调查 ",
+  "type": 2,
+  "pre_event": 0,
+  "story_type": 1,
+  "mode": 2
+ },
+ "2006": {
+  "id": 2006,
+  "name": "委托-帮助特尔玛尔村",
+  "type": 2,
+  "pre_event": 0,
+  "story_type": 1,
+  "mode": 2
+ },
+ "2007": {
+  "id": 2007,
+  "name": "委托-帮助乌尔斯普村",
+  "type": 2,
+  "pre_event": 0,
+  "story_type": 1,
+  "mode": 2
+ },
+ "2008": {
+  "id": 2008,
+  "name": "委托-帮助弗里德村",
+  "type": 2,
+  "pre_event": 0,
+  "story_type": 1,
+  "mode": 2
+ },
+ "2009": {
+  "id": 2009,
+  "name": "委托-枯萎森林地形侦察",
+  "type": 2,
+  "pre_event": 0,
+  "story_type": 1,
+  "mode": 2
+ },
+ "2010": {
+  "id": 2010,
+  "name": "委托-炎狱湖钓鱼",
+  "type": 2,
+  "pre_event": 0,
+  "story_type": 1,
+  "mode": 2
+ },
+ "2011": {
+  "id": 2011,
+  "name": "委托-石料采集",
+  "type": 2,
+  "pre_event": 0,
+  "story_type": 1,
+  "mode": 2
+ },
+ "2012": {
+  "id": 2012,
+  "name": "委托-潜入魔王军械库",
+  "type": 2,
+  "pre_event": 0,
+  "story_type": 1,
+  "mode": 2
+ },
+ "2013": {
+  "id": 2013,
+  "name": "委托-无尽树海狩猎",
+  "type": 2,
+  "pre_event": 0,
+  "story_type": 1,
+  "mode": 2
+ },
+ "2014": {
+  "id": 2014,
+  "name": "委托-悠闲钓鱼 ",
+  "type": 2,
+  "pre_event": 0,
+  "story_type": 1,
+  "mode": 2
+ },
+ "3001": {
+  "id": 3001,
+  "name": "EP1-1 初见即毕业",
+  "type": 1,
+  "pre_event": 0,
+  "story_type": 1,
+  "mode": 1
+ },
+ "3002": {
+  "id": 3002,
+  "name": "EP1-2 初入奇渊",
+  "type": 1,
+  "pre_event": 3001,
+  "story_type": 1,
+  "mode": 1
+ },
+ "3003": {
+  "id": 3003,
+  "name": "EP1-3 再见还是毕业",
+  "type": 1,
+  "pre_event": 3002,
+  "story_type": 1,
+  "mode": 1
+ },
+ "3004": {
+  "id": 3004,
+  "name": "EP1-4 再度启程",
+  "type": 1,
+  "pre_event": 3003,
+  "story_type": 1,
+  "mode": 1
+ },
+ "3005": {
+  "id": 3005,
+  "name": "EP2-1 冰喉峡谷",
+  "type": 1,
+  "pre_event": 3004,
+  "story_type": 1,
+  "mode": 1
+ },
+ "3006": {
+  "id": 3006,
+  "name": "EP2-2 极光之地",
+  "type": 1,
+  "pre_event": 3005,
+  "story_type": 1,
+  "mode": 1
+ },
+ "3007": {
+  "id": 3007,
+  "name": "EP2-3 陷阱",
+  "type": 1,
+  "pre_event": 3006,
+  "story_type": 1,
+  "mode": 1
+ },
+ "3008": {
+  "id": 3008,
+  "name": "EP2-4 重逢",
+  "type": 1,
+  "pre_event": 3007,
+  "story_type": 1,
+  "mode": 1
+ },
+ "3009": {
+  "id": 3009,
+  "name": "EP2-5 过去的事",
+  "type": 1,
+  "pre_event": 3008,
+  "story_type": 1,
+  "mode": 1
+ },
+ "3010": {
+  "id": 3010,
+  "name": "EP2-6 古老的馈赠",
+  "type": 1,
+  "pre_event": 3009,
+  "story_type": 1,
+  "mode": 1
+ },
+ "3011": {
+  "id": 3011,
+  "name": "EP2-7 寒冬要塞",
+  "type": 1,
+  "pre_event": 3010,
+  "story_type": 1,
+  "mode": 1
+ },
+ "3012": {
+  "id": 3012,
+  "name": "EP3-1 秽沼瘴潭之战",
+  "type": 1,
+  "pre_event": 3011,
+  "story_type": 2,
+  "mode": 1
+ },
+ "3013": {
+  "id": 3013,
+  "name": "EP3-2 异化法师营地",
+  "type": 1,
+  "pre_event": 3012,
+  "story_type": 1,
+  "mode": 1
+ },
+ "3014": {
+  "id": 3014,
+  "name": "EP3-3 结盟仪式",
+  "type": 1,
+  "pre_event": 3013,
+  "story_type": 1,
+  "mode": 1
+ },
+ "3015": {
+  "id": 3015,
+  "name": "EP3-4 和谈生变",
+  "type": 1,
+  "pre_event": 3014,
+  "story_type": 2,
+  "mode": 1
+ },
+ "3016": {
+  "id": 3016,
+  "name": "EP3-5 预言之子",
+  "type": 1,
+  "pre_event": 3015,
+  "story_type": 1,
+  "mode": 1
+ },
+ "3017": {
+  "id": 3017,
+  "name": "EP4-1 遗忘之地",
+  "type": 1,
+  "pre_event": 3016,
+  "story_type": 2,
+  "mode": 1
+ },
+ "3018": {
+  "id": 3018,
+  "name": "EP4-2 不落要塞",
+  "type": 1,
+  "pre_event": 3017,
+  "story_type": 1,
+  "mode": 1
+ },
+ "3019": {
+  "id": 3019,
+  "name": "EP4-3 幻影之境",
+  "type": 1,
+  "pre_event": 3018,
+  "story_type": 2,
+  "mode": 1
+ },
+ "3020": {
+  "id": 3020,
+  "name": "EP4-4 黎明的终战",
+  "type": 1,
+  "pre_event": 3019,
+  "story_type": 1,
+  "mode": 1
+ },
+ "3021": {
+  "id": 3021,
+  "name": "EP4-5 神庙漫步",
+  "type": 1,
+  "pre_event": 3020,
+  "story_type": 1,
+  "mode": 1
+ },
+ "3022": {
+  "id": 3022,
+  "name": "EP4-6 回忆觉醒",
+  "type": 1,
+  "pre_event": 3021,
+  "story_type": 1,
+  "mode": 1
+ },
+ "3023": {
+  "id": 3023,
+  "name": "EP4-7 寂灭魔法塔",
+  "type": 1,
+  "pre_event": 3022,
+  "story_type": 1,
+  "mode": 1
+ },
+ "3024": {
+  "id": 3024,
+  "name": "EP4-8 逝去的时代",
+  "type": 1,
+  "pre_event": 3023,
+  "story_type": 1,
+  "mode": 1
+ },
+ "3025": {
+  "id": 3025,
+  "name": "EP4-9 沉睡之地",
+  "type": 1,
+  "pre_event": 3024,
+  "story_type": 1,
+  "mode": 1
+ },
+ "3026": {
+  "id": 3026,
+  "name": "EP5-1 反攻的第一枪",
+  "type": 1,
+  "pre_event": 3025,
+  "story_type": 1,
+  "mode": 1
+ },
+ "3027": {
+  "id": 3027,
+  "name": "EP5-2 恩泽城之战",
+  "type": 1,
+  "pre_event": 3026,
+  "story_type": 2,
+  "mode": 1
+ },
+ "3028": {
+  "id": 3028,
+  "name": "EP5-3 终结与新生",
+  "type": 1,
+  "pre_event": 3027,
+  "story_type": 1,
+  "mode": 1
+ }
+}

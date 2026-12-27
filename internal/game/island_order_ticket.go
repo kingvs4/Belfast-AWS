@@ -2,6 +2,7 @@ package game
 
 import (
 	"context"
+	"math"
 	"slices"
 	"time"
 
@@ -29,24 +30,30 @@ const (
 // expired (the client has them removed first, CS_21425).
 func (state *islandState) spendTickets(tickets []*protobuf.PB_SPEEDUP_TICKET, now time.Time) (uint32, error) {
 	private := state.private()
-	seconds := uint32(0)
 	needed := map[[2]uint32]uint32{}
 	for _, ticket := range tickets {
 		key := [2]uint32{ticket.GetKey().GetSpeedId(), ticket.GetKey().GetEndTime()}
-		if key[1] != 0 && key[1] <= uint32(now.Unix()) || ticket.GetNum() == 0 {
+		count := ticket.GetNum()
+		if key[1] != 0 && key[1] <= uint32(now.Unix()) || count == 0 || count > math.MaxUint32-needed[key] {
 			return 0, ErrNotEnough
 		}
-		needed[key] += ticket.GetNum()
-		seconds += islandOrderTicketTime[key[0]].SpeedupTime * ticket.GetNum()
+		needed[key] += count
 	}
 	if len(needed) == 0 {
 		return 0, ErrNotEnough
 	}
+	// Validate the entire batch before spending any tickets. A duration
+	// that cannot be returned in seconds must not be silently truncated.
+	var seconds uint64
 	for key, count := range needed {
 		index := slices.IndexFunc(private.SpeedTickets, func(owned *protobuf.PB_SPEEDUP_TICKET) bool {
 			return owned.GetKey().GetSpeedId() == key[0] && owned.GetKey().GetEndTime() == key[1]
 		})
 		if index < 0 || private.SpeedTickets[index].GetNum() < count {
+			return 0, ErrNotEnough
+		}
+		seconds += uint64(islandOrderTicketTime[key[0]].SpeedupTime) * uint64(count)
+		if seconds > math.MaxUint32 {
 			return 0, ErrNotEnough
 		}
 	}
@@ -58,7 +65,7 @@ func (state *islandState) spendTickets(tickets []*protobuf.PB_SPEEDUP_TICKET, no
 		}
 	}
 	private.SpeedTickets = slices.DeleteFunc(private.SpeedTickets, func(owned *protobuf.PB_SPEEDUP_TICKET) bool { return owned.GetNum() == 0 })
-	return seconds, nil
+	return uint32(seconds), nil
 }
 
 // handleIslandTicketUse answers IslandUseTicketCommand (CS_21423) on a

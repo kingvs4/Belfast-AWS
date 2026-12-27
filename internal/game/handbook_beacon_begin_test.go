@@ -16,6 +16,7 @@ func TestManualCurrentBeaconCountsOnlySuccessfulOwnBegin(t *testing.T) {
 	if _, err := acceptTasks(ctx, g.DB.Queries, p.ID, []uint32{23105, 23106}, uint32(now.Unix())); err != nil {
 		t.Fatal(err)
 	}
+	openWorldBossSeasonForTest(t) // 补丁 77: the test needs a current season whatever the date
 	boss, err := loadWorldBoss(ctx, g.DB.Queries, p.ID, serverNow())
 	if err != nil {
 		t.Fatal(err)

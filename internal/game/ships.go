@@ -201,6 +201,10 @@ func shipList(ctx context.Context, queries *db.Queries, commanderID uint32, ship
 	if err := setShipSpWeapons(ctx, queries, commanderID, msg.Shiplist); err != nil {
 		return nil, err
 	}
+	// the ships an NPC collection event lends (activitynpc.go)
+	if err := npcShipFlags(ctx, queries, commanderID, msg.Shiplist); err != nil {
+		return nil, err
+	}
 	if err := setMetaRepairLists(ctx, queries, commanderID, msg.Shiplist); err != nil {
 		return nil, err
 	}

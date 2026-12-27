@@ -1,0 +1,158 @@
+{
+ "1": {
+  "id": 1,
+  "type": 1,
+  "guardian_gain_pool": 17,
+  "guardian_gain": [
+   17,
+   10
+  ],
+  "buff": 200852
+ },
+ "2": {
+  "id": 2,
+  "type": 1,
+  "guardian_gain_pool": 17,
+  "guardian_gain": [
+   17,
+   30
+  ],
+  "buff": 200857
+ },
+ "3": {
+  "id": 3,
+  "type": 1,
+  "guardian_gain_pool": 17,
+  "guardian_gain": [
+   17,
+   70
+  ],
+  "buff": 200863
+ },
+ "4": {
+  "id": 4,
+  "type": 1,
+  "guardian_gain_pool": 17,
+  "guardian_gain": [
+   17,
+   120
+  ],
+  "buff": 200855
+ },
+ "5": {
+  "id": 5,
+  "type": 1,
+  "guardian_gain_pool": 18,
+  "guardian_gain": [
+   18,
+   10
+  ],
+  "buff": 200871
+ },
+ "6": {
+  "id": 6,
+  "type": 1,
+  "guardian_gain_pool": 18,
+  "guardian_gain": [
+   18,
+   30
+  ],
+  "buff": 200872
+ },
+ "7": {
+  "id": 7,
+  "type": 1,
+  "guardian_gain_pool": 18,
+  "guardian_gain": [
+   18,
+   70
+  ],
+  "buff": 200868
+ },
+ "8": {
+  "id": 8,
+  "type": 1,
+  "guardian_gain_pool": 18,
+  "guardian_gain": [
+   18,
+   120
+  ],
+  "buff": 200862
+ },
+ "9": {
+  "id": 9,
+  "type": 1,
+  "guardian_gain_pool": 19,
+  "guardian_gain": [
+   19,
+   10
+  ],
+  "buff": 200873
+ },
+ "10": {
+  "id": 10,
+  "type": 1,
+  "guardian_gain_pool": 19,
+  "guardian_gain": [
+   19,
+   30
+  ],
+  "buff": 200860
+ },
+ "11": {
+  "id": 11,
+  "type": 1,
+  "guardian_gain_pool": 19,
+  "guardian_gain": [
+   19,
+   70
+  ],
+  "buff": 200864
+ },
+ "12": {
+  "id": 12,
+  "type": 1,
+  "guardian_gain_pool": 19,
+  "guardian_gain": [
+   19,
+   120
+  ],
+  "buff": 200865
+ },
+ "13": {
+  "id": 13,
+  "type": 2,
+  "guardian_gain_pool": 17,
+  "guardian_gain": [
+   1,
+   2,
+   3,
+   4
+  ],
+  "buff": 200877
+ },
+ "14": {
+  "id": 14,
+  "type": 2,
+  "guardian_gain_pool": 18,
+  "guardian_gain": [
+   5,
+   6,
+   7,
+   8
+  ],
+  "buff": 200884
+ },
+ "15": {
+  "id": 15,
+  "type": 2,
+  "guardian_gain_pool": 19,
+  "guardian_gain": [
+   9,
+   10,
+   11,
+   12
+  ],
+  "buff": 200887
+ }
+}

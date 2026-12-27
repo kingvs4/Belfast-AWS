@@ -191,7 +191,7 @@ func adminTask(id, progress uint32, claimed, held bool) AdminActivityTask {
 // AdminActivity reads one activity of the commander, false when the
 // activity_template doesn't know it.
 func (game *Game) AdminActivity(ctx context.Context, commanderID, id uint32) (AdminActivity, bool, error) {
-	config, ok := activityConfigs[id]
+	config, ok := activitySnapshot().configs[id]
 	if !ok {
 		return AdminActivity{}, false, nil
 	}
@@ -467,7 +467,7 @@ func (game *Game) AdminResetActivityTask(ctx context.Context, commanderID, id, t
 // adminActivityOf is activity id's config when it is of kind, and its
 // stored state.
 func adminActivityOf(ctx context.Context, q *db.Queries, commanderID, id, kind uint32) (activityConfig, db.CommanderActivity, error) {
-	config, ok := activityConfigs[id]
+	config, ok := activitySnapshot().configs[id]
 	if !ok || config.Type != kind {
 		return config, db.CommanderActivity{}, adminRefused("activity %d isn't of type %d", id, kind)
 	}
@@ -559,7 +559,7 @@ func (game *Game) AdminSetSigns(ctx context.Context, commanderID, id, count uint
 	}
 	now := time.Now()
 	return game.AdminWrite(ctx, commanderID, func(tx *Tx) error {
-		config, ok := activityConfigs[id]
+		config, ok := activitySnapshot().configs[id]
 		if !ok {
 			return adminRefused("unknown activity %d", id)
 		}

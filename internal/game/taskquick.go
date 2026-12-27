@@ -58,7 +58,7 @@ func (game *Game) handleQuickActivityTask(client *connection.Client, req *protob
 		return err
 	}
 	config, known := taskConfigs[req.GetTaskId()]
-	activity, isActivity := activityConfigs[req.GetActId()]
+	activity, isActivity := activitySnapshot().configs[req.GetActId()]
 	if !ok || !known || !isActivity || !normalTaskActivityTypes[activity.Type] || task.finished || config.QuickFinish == 0 || req.GetItemCost() != config.QuickFinish {
 		logger.WithFields("Task", logger.FieldValue("activity", req.GetActId()), logger.FieldValue("id", req.GetTaskId()), logger.FieldValue("cost", req.GetItemCost())).Warn("quick finish refused")
 		return client.Send(&protobuf.SC_20208{Result: result(errRefused)})

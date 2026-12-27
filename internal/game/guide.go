@@ -2,6 +2,7 @@ package game
 
 import (
 	"context"
+	"time"
 
 	"github.com/ggmolly/belfast/internal/connection"
 	"github.com/ggmolly/belfast/internal/db"
@@ -21,11 +22,19 @@ func (game *Game) handleGuideIndex(client *connection.Client, req *protobuf.CS_1
 // play again, it comes back in SC_11003.story_list.
 func (game *Game) handleStoryRead(client *connection.Client, req *protobuf.CS_11017) error {
 	if err := game.tx(context.Background(), client, func(tx *Tx) error {
+		// a story a running task activity counts, read for the first time
+		// (activitystory.go); the educate ones below count whenever sent
+		fresh, err := tx.freshActivityStory(req.GetStoryId(), time.Now())
+		if err != nil {
+			return err
+		}
 		if err := tx.AddStory(tx.ctx, db.AddStoryParams{CommanderID: client.CommanderID, StoryID: req.GetStoryId()}); err != nil {
 			return err
 		}
 		if req.GetStoryId() == 2000000 || req.GetStoryId() == 2000082 {
 			tx.event(TaskEvent{SubType: 1005, Target: req.GetStoryId(), Count: 1})
+		} else if fresh {
+			tx.event(TaskEvent{SubType: taskSubStoryRead, Target: req.GetStoryId(), Count: 1})
 		}
 		return nil
 	}); err != nil {

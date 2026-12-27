@@ -10,6 +10,7 @@ import (
 	"github.com/ggmolly/belfast/internal/gamedata"
 	"github.com/ggmolly/belfast/internal/packets"
 	"github.com/ggmolly/belfast/internal/protobuf"
+	"github.com/ggmolly/belfast/internal/region"
 )
 
 // The island's production (IslandBuildingAgency, IslandBuilding, model/
@@ -113,10 +114,15 @@ type productionFormulaConfig struct {
 	PtAward              uint32          `json:"pt_award"`
 	ShipExp              uint32          `json:"ship_exp"`
 	StaminaCost          uint32          `json:"stamina_cost"`
-	UnlockType           uint32          `json:"unlock_type"`
+	UnlockType           int32           `json:"unlock_type"`
 	Workload             uint32          `json:"workload"`
 	IsCondition          uint32          `json:"is_condition"`
 	ItemID               uint32          `json:"item_id"`
+}
+
+// productionComboConfig is an island_combo row keyed by the combo formula ID.
+type productionComboConfig struct {
+	UnlockCondition [][]uint32 `json:"unlock_condition"`
 }
 
 // productionAbilityConfig is an island_ability_template row.
@@ -139,6 +145,7 @@ var (
 	productionPlaces    map[uint32]productionPlaceConfig
 	productionSlots     map[uint32]productionSlotConfig
 	productionFormulas  map[uint32]productionFormulaConfig
+	productionCombos    map[uint32]productionComboConfig
 	productionAbilities map[uint32]productionAbilityConfig
 	productionAnimals   map[uint32]productionAnimalConfig
 	// island_set mining_default_slot: the nodes of a site collected by hand
@@ -178,6 +185,7 @@ func loadIslandProductionData() error {
 		gamedata.Load("island_production_place", &productionPlaces),
 		gamedata.Load("island_production_slot", &productionSlots),
 		gamedata.Load("island_formula", &productionFormulas),
+		loadProductionComboData,
 		gamedata.Load("island_ability_template", &productionAbilities),
 		gamedata.Load("island_ranch_animal", &productionAnimals),
 		loadProductionShipData,
@@ -229,6 +237,16 @@ func loadIslandProductionData() error {
 	return nil
 }
 
+// CN ships the combo table. Other regions can load their own table when present.
+func loadProductionComboData() error {
+	load := gamedata.Load("island_combo", &productionCombos)
+	if region.Current() == "CN" {
+		return load()
+	}
+	_, err := gamedata.Feature(load)
+	return err
+}
+
 // productionPairs reads a list of [id, count] pairs ("" for none).
 func productionPairs(raw json.RawMessage) [][2]uint32 {
 	var list [][]uint32
@@ -277,11 +295,35 @@ func (state *islandState) islandAbilityEffects(kind uint32) uint32 {
 	return total
 }
 
-// formulaUnlocked tells whether the island can run a formula: unlock_type
-// is the ability it needs, 0 for none.
+// formulaUnlocked checks the formula's ability or its combo prerequisites.
+// An unlock_type of 0 requires no ability.
 func (state *islandState) formulaUnlocked(id uint32) bool {
 	formula, ok := productionFormulas[id]
-	return ok && state.productionHasAbility(formula.UnlockType)
+	if !ok {
+		return false
+	}
+	if formula.UnlockType >= 0 {
+		return state.productionHasAbility(uint32(formula.UnlockType))
+	}
+	if formula.UnlockType != -1 {
+		return false
+	}
+
+	conditions := productionCombos[id].UnlockCondition
+	if len(conditions) == 0 {
+		return false
+	}
+	// The client also reads the island-wide counts from private formula_num.
+	history := make(map[uint32]uint32)
+	for _, entry := range state.private().GetFormulaNum() {
+		history[entry.GetId()] = entry.GetNum()
+	}
+	for _, condition := range conditions {
+		if len(condition) != 2 || condition[0] == 0 || condition[1] == 0 || history[condition[0]] < condition[1] {
+			return false
+		}
+	}
+	return true
 }
 
 // building is one of the island's production sites, nil when it has none.

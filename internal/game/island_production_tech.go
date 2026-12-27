@@ -172,8 +172,9 @@ func (game *Game) handleIslandUnlockTech(client *connection.Client, req *protobu
 			return err
 		}
 		config, ok := productionTechs[req.GetTechId()]
-		ability := productionFormulas[config.FormulaID].UnlockType
-		if !ok || ability == 0 || state.productionHasAbility(ability) || !state.techUnlockable(config) {
+		unlockType := productionFormulas[config.FormulaID].UnlockType
+		ability := uint32(unlockType)
+		if !ok || unlockType <= 0 || state.productionHasAbility(ability) || !state.techUnlockable(config) {
 			reply.Result = result(errRefused)
 			return nil
 		}

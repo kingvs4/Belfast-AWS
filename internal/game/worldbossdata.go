@@ -83,6 +83,10 @@ func loadWorldBossData() error {
 		gamedata.Load("world_joint_boss_template", &worldBossTemplates),
 		gamedata.Load("world_boss_level", &worldBossLevels),
 		gamedata.Load("ship_strengthen_meta", &metaShips),
+		func() error {
+			_, err := gamedata.Feature(gamedata.Load("ship_transform", &metaShipTransforms))
+			return err
+		},
 		func() error { return gamedata.GamesetDescription("curr_boss_ticket", &current) },
 		func() error { return gamedata.GamesetDescription("past_joint_boss_ticket", &past) },
 		func() error { return gamedata.GamesetDescription("joint_boss_oil_consume", &worldBossOil) },
@@ -94,7 +98,9 @@ func loadWorldBossData() error {
 	if err != nil {
 		return err
 	}
-	if err := loadWorldBossAssistData(); err != nil { return err }
+	if err := loadWorldBossAssistData(); err != nil {
+		return err
+	}
 	if len(current) < 3 || len(past) < 3 || len(worldBossOil) == 0 {
 		return gamedata.Missing("gameset", "META Showdown tickets / oil")
 	}

@@ -537,7 +537,9 @@ func (game *Game) handleWorldSubmitTask(client *connection.Client, req *protobuf
 		}
 		task.Progress = progress
 		task.SubmitTime = uint32(now.Unix())
-		if config.Type == 3 {
+		if slices.ContainsFunc(worldTaskSettings.dailyPool, func(entry worldDailyPoolEntry) bool {
+			return entry.task == task.ID
+		}) {
 			tx.event(TaskEvent{SubType: 317, Count: 1})
 		}
 		state.TaskFinishCount++

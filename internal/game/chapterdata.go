@@ -45,6 +45,7 @@ type chapterTemplate struct {
 	id           uint32
 	mapID        uint32 // expedition_data_by_map
 	oil          uint32 // oil spent to sortie
+	oilLimits    []*int64 // use_oil_limit: mob, boss, submarine, in that order
 	time         uint32 // seconds the sortie stays open
 	ammoTotal    uint32
 	ammoSubmarine uint32 // chapter_template.ammo_submarine, added to sub ship ammo
@@ -83,7 +84,8 @@ var chapterTemplates map[uint32]*chapterTemplate
 // chapter_template row
 type chapterConfig struct {
 	Map          uint32 `json:"map"`
-	Oil          uint32 `json:"oil"`
+	Oil          uint32          `json:"oil"`
+	OilLimits    json.RawMessage `json:"use_oil_limit"`
 	Time         uint32 `json:"time"`
 	AmmoTotal    uint32 `json:"ammo_total"`
 	AmmoSubmarine uint32 `json:"ammo_submarine"`
@@ -125,6 +127,8 @@ type expeditionTemplate struct {
 	Exp   uint32 `json:"exp"`   // base ship exp
 	Level uint32 `json:"level"` // the enemy's level
 	Type  uint32 `json:"type"`
+	// the awards shown for it, no counts (the clue map pays by them: activityclue.go)
+	AwardDisplay json.RawMessage `json:"award_display"`
 }
 
 var expeditionTemplates map[uint32]expeditionTemplate
@@ -249,6 +253,14 @@ func loadChapterData() error {
 			isAmbush:     row.IsAmbush != 0,
 			ambushes:     row.AmbushExpeditionList,
 			avoidRatio:   row.AvoidRatio,
+		}
+		// Older snapshots represent a missing cap with an empty object.
+		// Decode separately so a legacy representation cannot drop the chapter.
+		if len(row.OilLimits) > 0 {
+			var limits []*int64
+			if json.Unmarshal(row.OilLimits, &limits) == nil {
+				template.oilLimits = limits
+			}
 		}
 		for _, grid := range row.Grids {
 			cellRow, _ := grid[0].(float64)

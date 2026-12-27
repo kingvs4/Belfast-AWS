@@ -178,6 +178,15 @@ func (game *Game) newDay(client *connection.Client, day time.Time) error {
 			return err
 		}
 	}
+	daily, err := game.rollDailyActivityTasks(ctx, client.CommanderID, day)
+	if err != nil {
+		return err
+	}
+	for _, message := range daily {
+		if err := client.Push(message); err != nil {
+			return err
+		}
+	}
 	if added := newActivityTasks(day); len(added.Info) > 0 {
 		if err := client.Push(added); err != nil {
 			return err

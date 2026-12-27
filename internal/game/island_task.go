@@ -81,12 +81,17 @@ type islandAchievementConfig struct {
 	TargetNum  uint32     `json:"target_num"`
 }
 
-// islandSeasonConfig is an island_season row: when it runs and the rewards
-// of its point thresholds.
+// islandSeasonTaskType is the island_task type of a development season's
+// tasks (island_season.task_list, "submit 500 tea" and the like).
+const islandSeasonTaskType = 8
+
+// islandSeasonConfig is an island_season row: when it runs, the rewards of its
+// point thresholds and its tasks.
 type islandSeasonConfig struct {
-	Time    [2][2][3]int `json:"time"`
-	Target  []uint32     `json:"target"`
-	Rewards [][]uint32   `json:"ptaward_display"`
+	Time     [2][2][3]int `json:"time"`
+	Target   []uint32     `json:"target"`
+	Rewards  [][]uint32   `json:"ptaward_display"`
+	TaskList []uint32     `json:"task_list"`
 }
 
 var (
@@ -287,6 +292,12 @@ func islandTaskProgress(task *protobuf.PB_TASK, target uint32) *protobuf.PB_TASK
 	return process
 }
 
+// Add before capping without wrapping an existing task's progress back to zero.
+func advanceIslandTarget(process *protobuf.PB_TASK_PROCESS, count, goal uint32) {
+	total := uint64(process.GetTargetCount()) + uint64(count)
+	process.TargetCount = proto.Uint32(uint32(min(total, uint64(goal))))
+}
+
 // islandTaskEvent counts count of something the server sees happen (an
 // IslandTaskTargetType: an order delivered, an item made...) for the
 // running tasks with such a target, keys being what it was about (an item,
@@ -312,7 +323,7 @@ func (tx *Tx) islandTaskEvent(kind, count uint32, keys ...uint32) error {
 			if process.GetTargetCount() >= config.Num {
 				continue
 			}
-			process.TargetCount = proto.Uint32(min(config.Num, process.GetTargetCount()+count))
+			advanceIslandTarget(process, count, config.Num)
 			updated = true
 		}
 		if updated {
@@ -426,7 +437,7 @@ func (game *Game) handleIslandTaskUpdate(client *connection.Client, req *protobu
 				continue
 			}
 			process := islandTaskProgress(task, req.GetTargetId())
-			process.TargetCount = proto.Uint32(min(target.Num, process.GetTargetCount()+req.GetTargetCount()))
+			advanceIslandTarget(process, req.GetTargetCount(), target.Num)
 			reply.TaskList = append(reply.TaskList, task)
 		}
 		return nil
@@ -539,6 +550,86 @@ func (game *Game) handleIslandTaskSubmitAll(client *connection.Client, req *prot
 func islandSeasonEnd(config islandSeasonConfig) time.Time {
 	end := config.Time[1]
 	return time.Date(end[0][0], time.Month(end[0][1]), end[0][2], end[1][0], end[1][1], end[1][2], 0, gamedata.Zone())
+}
+
+// islandSeasonOpen reports whether a development season runs at now.
+func islandSeasonOpen(config islandSeasonConfig, now time.Time) bool {
+	start := config.Time[0]
+	begin := time.Date(start[0][0], time.Month(start[0][1]), start[0][2], start[1][0], start[1][1], start[1][2], 0, gamedata.Zone())
+	return !now.Before(begin) && now.Before(islandSeasonEnd(config))
+}
+
+// claimIslandSeasonTasks takes a development season's tasks sent through
+// SubmitActiveTaskCommand (CS_20205), which knows no such activity and hands
+// them here: island_task rows of islandSeasonTaskType. The season page itself
+// submits them as island tasks (IslandSeasonTaskPanel: IslandSubmitTaskCommand
+// CS_21038, IslandSubmitTaskOneStepCommand CS_21041, once IsFinish), so this
+// path takes them on the same terms (patch 146): submitIslandTask, the task
+// running and its targets met, the items handed over, the island experience,
+// task and achievement records. It reports whether the request was one of
+// those, the reply already sent.
+func (game *Game) claimIslandSeasonTasks(client *connection.Client, req *protobuf.CS_20205) (bool, error) {
+	ids := req.GetTaskIds()
+	if len(ids) == 0 {
+		return false, nil
+	}
+	now := time.Now()
+	open := false
+	for _, config := range islandSeasons {
+		if len(config.TaskList) == 0 || !islandSeasonOpen(config, now) || !slices.Contains(config.TaskList, ids[0]) {
+			continue
+		}
+		if slices.ContainsFunc(ids, func(id uint32) bool { return !slices.Contains(config.TaskList, id) }) {
+			continue
+		}
+		open = true
+		break
+	}
+	if !open {
+		return false, nil
+	}
+	var awards []*protobuf.DROPINFO
+	removed := &protobuf.ACT_TASK_LIST{ActId: proto.Uint32(req.GetActId())}
+	err := game.tx(context.Background(), client, func(tx *Tx) error {
+		state, err := tx.island()
+		if err != nil {
+			return err
+		}
+		info := state.public().TaskInfo
+		if info == nil {
+			info = &protobuf.PB_ISLAND_TASK{}
+			state.public().TaskInfo = info
+		}
+		for _, id := range ids {
+			task, ok := islandTasks[id]
+			if !ok || task.Type != islandSeasonTaskType {
+				return errRefused
+			}
+			if slices.Contains(info.TaskIdListFinish, id) {
+				// already granted: the season page reads its own state and may
+				// ask again, which stays a success so the client shows no error
+				removed.Tasks = append(removed.Tasks, &protobuf.ACT_TASK{Id: proto.Uint32(id), Progress: proto.Uint32(1)})
+				continue
+			}
+			// patch 146: was granted as is (task not running, targets not met,
+			// items not taken)
+			drops, err := submitIslandTask(tx, state, id)
+			if err != nil {
+				return err
+			}
+			awards = append(awards, drops...)
+			removed.Tasks = append(removed.Tasks, &protobuf.ACT_TASK{Id: proto.Uint32(id), Progress: proto.Uint32(1)})
+		}
+		tx.push(&protobuf.SC_20204{Info: []*protobuf.ACT_TASK_LIST{removed}})
+		return nil
+	})
+	if refused(err) {
+		return true, client.Send(&protobuf.SC_20206{Result: result(err)})
+	}
+	if err != nil {
+		return true, err
+	}
+	return true, client.Send(&protobuf.SC_20206{Result: result(nil), AwardList: awards})
 }
 
 // handleIslandSeasonPtAward answers IslandGetSeasonPtAwardCommand

@@ -64,6 +64,10 @@ func Open(path string) (*Store, error) {
 		conn.Close()
 		return nil, err
 	}
+	if err := createVoteTallySchema(conn); err != nil {
+		conn.Close()
+		return nil, err
+	}
 	return &Store{Queries: New(conn), conn: conn}, nil
 }
 

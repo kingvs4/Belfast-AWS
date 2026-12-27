@@ -116,6 +116,32 @@ func (session *chapterSession) group(id uint32) *protobuf.GROUPINCHAPTER_P13 {
 	return nil
 }
 
+// groupForShips selects the deployed surface fleet containing all requested
+// ships. An empty or cross-fleet list cannot select a fleet.
+func (session *chapterSession) groupForShips(ids []uint32) *protobuf.GROUPINCHAPTER_P13 {
+	if len(ids) == 0 {
+		return nil
+	}
+	for _, group := range session.info.MainGroupList {
+		if group == nil {
+			continue
+		}
+		matches := true
+		for _, id := range ids {
+			if !slices.ContainsFunc(group.ShipList, func(ship *protobuf.SHIPINCHAPTER_P13) bool {
+				return ship.GetId() == id
+			}) {
+				matches = false
+				break
+			}
+		}
+		if matches {
+			return group
+		}
+	}
+	return nil
+}
+
 // activeGroup is the fleet a battle is fought with: the one standing on an
 // enemy, else the first.
 func (session *chapterSession) activeGroup() *protobuf.GROUPINCHAPTER_P13 {
@@ -235,6 +261,74 @@ func newChapter(template *chapterTemplate, teams []*protobuf.TEAM_INFO, now uint
 	return info
 }
 
+// ChapterFleet.DUTY_* (model/vo/chaptercell/chapterfleet.lua): what a fleet
+// does while the chapter runs in Auto-Repeat (loop) mode.
+const (
+	fleetDutyCleanPath = 1 // clear the way (non-boss battles)
+	fleetDutyKillBoss  = 2 // flagship, fights the boss only
+	fleetDutyKillAll   = 3 // all battles
+	fleetDutyIdle      = 4 // standby
+)
+
+// sortieFleetDuties is CS_13101.fleet_duties as it is kept in the sortie
+// (CURRENTCHAPTERINFO.fleet_duties, field 21). The client fills them in
+// (LevelFleetView:UpdateDuties completes the pair before sending) and only
+// sends them with loop_flag 1 (TrackingCommand); ChapterLevelData:update
+// replaces its own duties with the ones SC_13102 / SC_13000 carry, so an
+// empty reply wipes what the player set and GetFleetOfDuty falls back on the
+// last fleet (the second one) for the Auto Search step.
+//
+// key is a fleet id of the sortie (ChapterFleet.id is the group id) and value
+// one of fleetDuty*. They only mean something for two fleets: with fewer than
+// two fleets in the sortie, or without loop_flag 1, nothing is kept and the
+// sortie is not refused. An unknown fleet, a value outside 1..4 or a repeated
+// key refuses the sortie rather than saving a duty the client cannot show.
+// The result is sorted by key.
+func sortieFleetDuties(req *protobuf.CS_13101, groups []*protobuf.GROUPINCHAPTER_P13) ([]*protobuf.FLEETDUTYKEYVALUEPAIR, error) {
+	if req.GetLoopFlag() != 1 || len(req.GetFleetDuties()) == 0 {
+		return nil, nil
+	}
+	fleets := map[uint32]bool{}
+	for _, group := range groups {
+		if len(group.GetShipList()) > 0 {
+			fleets[group.GetId()] = true
+		}
+	}
+	if len(fleets) < 2 {
+		return nil, nil
+	}
+	seen := map[uint32]bool{}
+	var duties []*protobuf.FLEETDUTYKEYVALUEPAIR
+	for _, pair := range req.GetFleetDuties() {
+		key, value := pair.GetKey(), pair.GetValue()
+		if !fleets[key] || seen[key] || value < fleetDutyCleanPath || value > fleetDutyIdle {
+			return nil, errRefused
+		}
+		seen[key] = true
+		duties = append(duties, &protobuf.FLEETDUTYKEYVALUEPAIR{Key: proto.Uint32(key), Value: proto.Uint32(value)})
+	}
+	slices.SortFunc(duties, func(a, b *protobuf.FLEETDUTYKEYVALUEPAIR) int { return int(a.GetKey()) - int(b.GetKey()) })
+	return duties, nil
+}
+
+// gateCampaignBattle is what an outstanding battle receipt (CS_40001 without
+// its CS_40003) means for a map action. The client never plays a battle and
+// moves a fleet at the same time, and leaving a battle through the pause menu
+// sends no settlement or quit packet (BattleScene:exitBattle only stops Auto
+// Search and goes back; QuitBattleCommand is not registered), so a move or an
+// ambush answer proves the battle was given up: its receipt is dropped, in the
+// same transaction as the action (a refused action rolls it back). Settling
+// that battle afterwards is refused for lack of a receipt, as for any
+// replay. Every other action still treats the receipt as a battle in
+// progress and is refused (refusePendingCampaignBattle).
+func gateCampaignBattle(ctx context.Context, queries *db.Queries, commanderID, act uint32) error {
+	switch act {
+	case opMove, opAmbush:
+		return queries.DeleteCampaignBattleBeginning(ctx, commanderID)
+	}
+	return refusePendingCampaignBattle(ctx, queries, commanderID)
+}
+
 // handleTracking13101 starts a sortie (TrackingCommand, CS_13101): the
 // fleets from FLEET_INFO.main_team enter the chapter, chapter_template.oil is
 // spent (the client subtracts it too), as are remasterTicketCost War
@@ -252,13 +346,7 @@ func (game *Game) handleTracking13101(client *connection.Client, req *protobuf.C
 	if template == nil {
 		return client.Send(&protobuf.SC_13102{Result: result(errRefused)})
 	}
-	running, err := chapterAutoRunning(ctx, game.DB.Queries, client.CommanderID)
-	if err != nil {
-		return err
-	}
-	if running {
-		return client.Send(&protobuf.SC_13102{Result: result(errRefused)})
-	}
+	var err error
 	var elite *protobuf.FLEET_INFO
 	var teams []*protobuf.TEAM_INFO
 	if template.fleetType == chapterCustomFleet {
@@ -330,9 +418,24 @@ func (game *Game) handleTracking13101(client *connection.Client, req *protobuf.C
 		if progress.Progress<100 {return client.Send(&protobuf.SC_13102{Result:result(errRefused)})}
 		session.info.LoopFlag=proto.Uint32(1)
 	}
+	duties, err := sortieFleetDuties(req, session.info.MainGroupList)
+	if refused(err) {
+		return client.Send(&protobuf.SC_13102{Result: result(err)})
+	}
+	if err != nil {
+		return err
+	}
+	session.info.FleetDuties = duties
 	err = game.tx(ctx, client, func(tx *Tx) error {
 		// Recheck under the write lock: a duplicate/pipelined sortie must not
 		// replace the current map, refill its ammo, erase a battle or spend oil.
+		running, err := chapterAutoRunning(ctx, tx.Queries, client.CommanderID)
+		if err != nil {
+			return err
+		}
+		if running {
+			return errRefused
+		}
 		current, err := loadChapter(ctx, tx.Queries, client.CommanderID)
 		if err != nil {
 			return err
@@ -395,7 +498,7 @@ func (game *Game) handleChapterOp(client *connection.Client, req *protobuf.CS_13
 			reply = session.resync(req.GetGroupId())
 			return nil // resync is not a map mutation, also during a battle
 		}
-		if err := refusePendingCampaignBattle(ctx, queries, client.CommanderID); err != nil {
+		if err := gateCampaignBattle(ctx, queries, client.CommanderID, req.GetAct()); err != nil {
 			return err
 		}
 		switch req.GetAct() {
@@ -412,10 +515,16 @@ func (game *Game) handleChapterOp(client *connection.Client, req *protobuf.CS_13
 		case opEnemyRound:
 			session.info.Round = proto.Uint32(session.info.GetRound() + 1)
 		case opSubState:
-			if req.GetActArg_1() > 1 || len(session.info.SubmarineGroupList) == 0 {
+			if req.GetActArg_1() > 1 {
 				return errRefused
 			}
-			session.info.IsSubmarineAutoAttack = proto.Uint32(req.GetActArg_1())
+			// Entering a map sends OpSubState even when the sortie has no
+			// submarine fleet (observed on the wire: act 9, group 0, arg 0).
+			// Accept it and leave the recorded mode untouched, so the client
+			// does not show levelScene_operation and resync right after load.
+			if len(session.info.SubmarineGroupList) > 0 {
+				session.info.IsSubmarineAutoAttack = proto.Uint32(req.GetActArg_1())
+			}
 		default:
 			return errRefused // unimplemented actions must not report success
 		}

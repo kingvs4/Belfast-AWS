@@ -1,0 +1,156 @@
+{
+ "1": {
+  "id": 1,
+  "ship_id": 202201,
+  "need": [
+   1,
+   441,
+   200
+  ],
+  "reward": [
+   3,
+   150440,
+   1
+  ],
+  "show_award": [
+   [
+    3,
+    150440,
+    1
+   ]
+  ],
+  "after_story": "WEIXIANFAMINGPOJINZHONGWEITUO2"
+ },
+ "2": {
+  "id": 2,
+  "ship_id": 312013,
+  "need": [
+   1,
+   441,
+   200
+  ],
+  "reward": [
+   3,
+   150460,
+   1
+  ],
+  "show_award": [
+   [
+    3,
+    150460,
+    1
+   ]
+  ],
+  "after_story": "WEIXIANFAMINGPOJINZHONGWEITUO3"
+ },
+ "3": {
+  "id": 3,
+  "ship_id": 106013,
+  "need": [
+   1,
+   441,
+   200
+  ],
+  "reward": [
+   3,
+   150480,
+   1
+  ],
+  "show_award": [
+   [
+    3,
+    150480,
+    1
+   ]
+  ],
+  "after_story": "WEIXIANFAMINGPOJINZHONGWEITUO4"
+ },
+ "4": {
+  "id": 4,
+  "ship_id": 903031,
+  "need": [
+   1,
+   441,
+   200
+  ],
+  "reward": [
+   3,
+   150500,
+   1
+  ],
+  "show_award": [
+   [
+    3,
+    150500,
+    1
+   ]
+  ],
+  "after_story": "WEIXIANFAMINGPOJINZHONGWEITUO5"
+ },
+ "5": {
+  "id": 5,
+  "ship_id": 305131,
+  "need": [
+   1,
+   441,
+   200
+  ],
+  "reward": [
+   3,
+   150520,
+   1
+  ],
+  "show_award": [
+   [
+    3,
+    150520,
+    1
+   ]
+  ],
+  "after_story": "WEIXIANFAMINGPOJINZHONGWEITUO6"
+ },
+ "6": {
+  "id": 6,
+  "ship_id": 101491,
+  "need": [
+   1,
+   441,
+   200
+  ],
+  "reward": [
+   3,
+   150540,
+   1
+  ],
+  "show_award": [
+   [
+    3,
+    150540,
+    1
+   ]
+  ],
+  "after_story": "WEIXIANFAMINGPOJINZHONGWEITUO7"
+ },
+ "7": {
+  "id": 7,
+  "ship_id": 205011,
+  "need": [
+   1,
+   441,
+   200
+  ],
+  "reward": [
+   3,
+   150560,
+   1
+  ],
+  "show_award": [
+   [
+    3,
+    150560,
+    1
+   ]
+  ],
+  "after_story": "WEIXIANFAMINGPOJINZHONGWEITUO8"
+ }
+}

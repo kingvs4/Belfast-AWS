@@ -122,11 +122,54 @@ func (game *Game) commit(ctx context.Context, commanderID uint32, fn func(tx *Tx
 	return tx, progress, nil
 }
 
-// AdminWrite runs fn on a commander's state for the back-office: the
-// client keeps its own copy of what fn changes, so a commander playing is
-// kicked first (it sees the change at its next login), then fn runs as a
-// request's would (see commit). It tells whether the commander was kicked.
+// AdminWrite runs fn on a commander's state for the back-office. When the
+// commander is playing, the pushes commit collected (task progress, the
+// changed inventory, the new ships) are sent to its connection instead of
+// disconnecting it, so the client shows the change without a relogin. A
+// change with no push of its own (the commander level, for one, which only
+// the login reply carries) still shows up at the next login.
+//
+// The bool is always false: nothing is kicked any more. Callers that printed
+// it keep working.
 func (game *Game) AdminWrite(ctx context.Context, commanderID uint32, fn func(tx *Tx) error) (bool, error) {
+	tx, progress, err := game.commit(ctx, commanderID, func(tx *Tx) error {
+		if err := fn(tx); err != nil {
+			return err
+		}
+		// 资源没有自己的推送包（AddResource 只写库）。SC_11004 是整表替换，
+		// 没列出的会被客户端清零，所以这里读一次完整列表挂到推送队列上。
+		rows, err := tx.ListResources(tx.ctx, tx.commanderID)
+		if err != nil {
+			return err
+		}
+		tx.push(&protobuf.SC_11004{ResourceList: resourceList(rows)})
+		return nil
+	})
+	if err != nil {
+		return false, err
+	}
+	client := game.onlineClient(commanderID)
+	if client == nil {
+		return false, nil
+	}
+	for _, push := range append(progress, tx.pushes...) {
+		if err := client.Push(push); err != nil {
+			return false, err
+		}
+	}
+	if len(tx.newShips) > 0 {
+		if err := client.Push(&protobuf.SC_12042{ShipList: tx.newShips}); err != nil {
+			return false, err
+		}
+	}
+	return false, nil
+}
+
+// AdminWriteKick runs fn like AdminWrite but disconnects a commander playing
+// first, for the back-office edits whose effect only the login reply carries
+// (the commander level, the bag sizes, the manifesto...) and that would
+// otherwise sit unseen until the client reconnects on its own.
+func (game *Game) AdminWriteKick(ctx context.Context, commanderID uint32, fn func(tx *Tx) error) (bool, error) {
 	kicked, err := game.Kick(commanderID)
 	if err != nil {
 		return kicked, err

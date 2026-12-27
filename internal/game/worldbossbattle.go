@@ -22,6 +22,11 @@ const systemWorldBoss = 50
 // finished Dossier auto-deploy by its own clock.
 const worldBossClockSlack = 5
 
+const (
+	taskSubCurrentBeacon = 311
+	currentBeaconAnalysisTask = 56102
+)
+
 // beginWorldBoss starts a battle against the commander's boss
 // (BattleGateWorldBoss.Entrance): it must be up and not in auto-deploy, the
 // fleet the commander's ships. From the second battle on it costs
@@ -57,7 +62,7 @@ func (game *Game) beginWorldBoss(client *connection.Client, req *protobuf.CS_400
 			}
 			boss.BossFightCount++
 			if !archivedWorldBoss(boss.BossTemplateID) {
-				tx.event(TaskEvent{SubType: 311, Count: 1})
+				tx.event(TaskEvent{SubType: taskSubCurrentBeacon, Count: 1})
 			}
 			return nil
 		}); err != nil {
@@ -145,9 +150,12 @@ func (game *Game) finishWorldBoss(client *connection.Client, req *protobuf.CS_40
 // autoBattles is how many battles the Dossier auto-deploy takes to kill the
 // boss, and the oil they cost (WorldBossConst.GetAutoBattleCnt /
 // GetAutoBattleOilConsume: the highest damage of one battle each time).
+// The ceiling is taken in uint64: the highest damage is the client's (any
+// enemy's damage_taken), and hp+highest-1 in uint32 wraps when it is near
+// 2^32, giving 0 battles for no oil where the client counts 1.
 func (boss *worldBoss) autoBattles() (count, oil uint32) {
-	highest := max(boss.AutoFightMaxDamage, 1)
-	count = (boss.BossHp + highest - 1) / highest
+	highest := uint64(max(boss.AutoFightMaxDamage, 1))
+	count = uint32((uint64(boss.BossHp) + highest - 1) / highest)
 	for n := boss.BossFightCount + 1; n <= boss.BossFightCount+count; n++ {
 		oil += worldBossOilCost(n)
 	}
@@ -209,9 +217,6 @@ func (game *Game) handleWorldBossStopAutoBattle(client *connection.Client, req *
 				count, oil := boss.autoBattles()
 				reply.Count, reply.Damage, reply.Oil = proto.Uint32(count), proto.Uint32(boss.BossHp), proto.Uint32(oil)
 				boss.BossFightCount += count
-				if !archivedWorldBoss(boss.BossTemplateID) {
-					tx.event(TaskEvent{SubType: 311, Count: 1})
-				}
 				boss.damage(boss.BossHp)
 				killed = true
 			}

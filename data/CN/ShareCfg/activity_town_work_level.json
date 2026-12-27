@@ -1,0 +1,532 @@
+{
+ "1": {
+  "id": 1,
+  "type": 1,
+  "group": 1,
+  "level": 0,
+  "gold": 0,
+  "gold_gain": 0,
+  "exp_display": 10,
+  "town_level": 1
+ },
+ "2": {
+  "id": 2,
+  "type": 1,
+  "group": 1,
+  "level": 1,
+  "gold": 50000,
+  "gold_gain": 1000,
+  "exp_display": 10,
+  "town_level": 1
+ },
+ "3": {
+  "id": 3,
+  "type": 1,
+  "group": 1,
+  "level": 2,
+  "gold": 100000,
+  "gold_gain": 1100,
+  "exp_display": 10,
+  "town_level": 1
+ },
+ "4": {
+  "id": 4,
+  "type": 1,
+  "group": 1,
+  "level": 3,
+  "gold": 300000,
+  "gold_gain": 1200,
+  "exp_display": 10,
+  "town_level": 2
+ },
+ "5": {
+  "id": 5,
+  "type": 1,
+  "group": 1,
+  "level": 4,
+  "gold": 600000,
+  "gold_gain": 1300,
+  "exp_display": 20,
+  "town_level": 2
+ },
+ "6": {
+  "id": 6,
+  "type": 1,
+  "group": 1,
+  "level": 5,
+  "gold": 0,
+  "gold_gain": 1500,
+  "exp_display": 0,
+  "town_level": 0
+ },
+ "11": {
+  "id": 11,
+  "type": 1,
+  "group": 2,
+  "level": 0,
+  "gold": 1200000,
+  "gold_gain": 0,
+  "exp_display": 15,
+  "town_level": 3
+ },
+ "12": {
+  "id": 12,
+  "type": 1,
+  "group": 2,
+  "level": 1,
+  "gold": 800000,
+  "gold_gain": 500,
+  "exp_display": 15,
+  "town_level": 3
+ },
+ "13": {
+  "id": 13,
+  "type": 1,
+  "group": 2,
+  "level": 2,
+  "gold": 1000000,
+  "gold_gain": 600,
+  "exp_display": 15,
+  "town_level": 3
+ },
+ "14": {
+  "id": 14,
+  "type": 1,
+  "group": 2,
+  "level": 3,
+  "gold": 1200000,
+  "gold_gain": 700,
+  "exp_display": 15,
+  "town_level": 4
+ },
+ "15": {
+  "id": 15,
+  "type": 1,
+  "group": 2,
+  "level": 4,
+  "gold": 2000000,
+  "gold_gain": 800,
+  "exp_display": 20,
+  "town_level": 4
+ },
+ "16": {
+  "id": 16,
+  "type": 1,
+  "group": 2,
+  "level": 5,
+  "gold": 0,
+  "gold_gain": 1000,
+  "exp_display": 0,
+  "town_level": 0
+ },
+ "21": {
+  "id": 21,
+  "type": 1,
+  "group": 3,
+  "level": 0,
+  "gold": 10000000,
+  "gold_gain": 0,
+  "exp_display": 20,
+  "town_level": 5
+ },
+ "22": {
+  "id": 22,
+  "type": 1,
+  "group": 3,
+  "level": 1,
+  "gold": 8000000,
+  "gold_gain": 800,
+  "exp_display": 20,
+  "town_level": 5
+ },
+ "23": {
+  "id": 23,
+  "type": 1,
+  "group": 3,
+  "level": 2,
+  "gold": 12000000,
+  "gold_gain": 1100,
+  "exp_display": 20,
+  "town_level": 5
+ },
+ "24": {
+  "id": 24,
+  "type": 1,
+  "group": 3,
+  "level": 3,
+  "gold": 20000000,
+  "gold_gain": 1400,
+  "exp_display": 20,
+  "town_level": 6
+ },
+ "25": {
+  "id": 25,
+  "type": 1,
+  "group": 3,
+  "level": 4,
+  "gold": 30000000,
+  "gold_gain": 1700,
+  "exp_display": 30,
+  "town_level": 6
+ },
+ "26": {
+  "id": 26,
+  "type": 1,
+  "group": 3,
+  "level": 5,
+  "gold": 0,
+  "gold_gain": 2000,
+  "exp_display": 0,
+  "town_level": 0
+ },
+ "31": {
+  "id": 31,
+  "type": 1,
+  "group": 4,
+  "level": 0,
+  "gold": 90000000,
+  "gold_gain": 0,
+  "exp_display": 20,
+  "town_level": 7
+ },
+ "32": {
+  "id": 32,
+  "type": 1,
+  "group": 4,
+  "level": 1,
+  "gold": 45000000,
+  "gold_gain": 1000,
+  "exp_display": 20,
+  "town_level": 7
+ },
+ "33": {
+  "id": 33,
+  "type": 1,
+  "group": 4,
+  "level": 2,
+  "gold": 60000000,
+  "gold_gain": 1500,
+  "exp_display": 20,
+  "town_level": 7
+ },
+ "34": {
+  "id": 34,
+  "type": 1,
+  "group": 4,
+  "level": 3,
+  "gold": 75000000,
+  "gold_gain": 2000,
+  "exp_display": 20,
+  "town_level": 8
+ },
+ "35": {
+  "id": 35,
+  "type": 1,
+  "group": 4,
+  "level": 4,
+  "gold": 180000000,
+  "gold_gain": 2500,
+  "exp_display": 20,
+  "town_level": 8
+ },
+ "36": {
+  "id": 36,
+  "type": 1,
+  "group": 4,
+  "level": 5,
+  "gold": 0,
+  "gold_gain": 3500,
+  "exp_display": 0,
+  "town_level": 0
+ },
+ "101": {
+  "id": 101,
+  "type": 2,
+  "group": 5,
+  "level": 0,
+  "gold": 25000000,
+  "gold_gain": 0,
+  "exp_display": 40,
+  "town_level": 4
+ },
+ "102": {
+  "id": 102,
+  "type": 2,
+  "group": 5,
+  "level": 1,
+  "gold": 27000000,
+  "gold_gain": 500,
+  "exp_display": 40,
+  "town_level": 4
+ },
+ "103": {
+  "id": 103,
+  "type": 2,
+  "group": 5,
+  "level": 2,
+  "gold": 30000000,
+  "gold_gain": 1000,
+  "exp_display": 40,
+  "town_level": 4
+ },
+ "104": {
+  "id": 104,
+  "type": 2,
+  "group": 5,
+  "level": 3,
+  "gold": 35000000,
+  "gold_gain": 1500,
+  "exp_display": 40,
+  "town_level": 5
+ },
+ "105": {
+  "id": 105,
+  "type": 2,
+  "group": 5,
+  "level": 4,
+  "gold": 40000000,
+  "gold_gain": 2000,
+  "exp_display": 40,
+  "town_level": 5
+ },
+ "106": {
+  "id": 106,
+  "type": 2,
+  "group": 5,
+  "level": 5,
+  "gold": 0,
+  "gold_gain": 2500,
+  "exp_display": 0,
+  "town_level": 0
+ },
+ "111": {
+  "id": 111,
+  "type": 2,
+  "group": 6,
+  "level": 0,
+  "gold": 80000000,
+  "gold_gain": 0,
+  "exp_display": 40,
+  "town_level": 6
+ },
+ "112": {
+  "id": 112,
+  "type": 2,
+  "group": 6,
+  "level": 1,
+  "gold": 85000000,
+  "gold_gain": 1000,
+  "exp_display": 40,
+  "town_level": 6
+ },
+ "113": {
+  "id": 113,
+  "type": 2,
+  "group": 6,
+  "level": 2,
+  "gold": 90000000,
+  "gold_gain": 2000,
+  "exp_display": 40,
+  "town_level": 6
+ },
+ "114": {
+  "id": 114,
+  "type": 2,
+  "group": 6,
+  "level": 3,
+  "gold": 100000000,
+  "gold_gain": 3000,
+  "exp_display": 40,
+  "town_level": 7
+ },
+ "115": {
+  "id": 115,
+  "type": 2,
+  "group": 6,
+  "level": 4,
+  "gold": 120000000,
+  "gold_gain": 4000,
+  "exp_display": 40,
+  "town_level": 7
+ },
+ "116": {
+  "id": 116,
+  "type": 2,
+  "group": 6,
+  "level": 5,
+  "gold": 0,
+  "gold_gain": 5000,
+  "exp_display": 0,
+  "town_level": 0
+ },
+ "121": {
+  "id": 121,
+  "type": 2,
+  "group": 7,
+  "level": 0,
+  "gold": 240000000,
+  "gold_gain": 0,
+  "exp_display": 10,
+  "town_level": 9
+ },
+ "122": {
+  "id": 122,
+  "type": 2,
+  "group": 7,
+  "level": 1,
+  "gold": 250000000,
+  "gold_gain": 2000,
+  "exp_display": 10,
+  "town_level": 9
+ },
+ "123": {
+  "id": 123,
+  "type": 2,
+  "group": 7,
+  "level": 2,
+  "gold": 260000000,
+  "gold_gain": 4000,
+  "exp_display": 10,
+  "town_level": 9
+ },
+ "124": {
+  "id": 124,
+  "type": 2,
+  "group": 7,
+  "level": 3,
+  "gold": 280000000,
+  "gold_gain": 6000,
+  "exp_display": 10,
+  "town_level": 9
+ },
+ "125": {
+  "id": 125,
+  "type": 2,
+  "group": 7,
+  "level": 4,
+  "gold": 300000000,
+  "gold_gain": 8000,
+  "exp_display": 10,
+  "town_level": 9
+ },
+ "126": {
+  "id": 126,
+  "type": 2,
+  "group": 7,
+  "level": 5,
+  "gold": 0,
+  "gold_gain": 10000,
+  "exp_display": 0,
+  "town_level": 0
+ },
+ "131": {
+  "id": 131,
+  "type": 2,
+  "group": 8,
+  "level": 0,
+  "gold": 50000000,
+  "gold_gain": 0,
+  "exp_display": 50,
+  "town_level": 8
+ },
+ "132": {
+  "id": 132,
+  "type": 2,
+  "group": 8,
+  "level": 1,
+  "gold": 50000000,
+  "gold_gain": 0,
+  "exp_display": 50,
+  "town_level": 8
+ },
+ "133": {
+  "id": 133,
+  "type": 2,
+  "group": 8,
+  "level": 2,
+  "gold": 100000000,
+  "gold_gain": 0,
+  "exp_display": 60,
+  "town_level": 9
+ },
+ "134": {
+  "id": 134,
+  "type": 2,
+  "group": 8,
+  "level": 3,
+  "gold": 100000000,
+  "gold_gain": 0,
+  "exp_display": 60,
+  "town_level": 9
+ },
+ "135": {
+  "id": 135,
+  "type": 2,
+  "group": 8,
+  "level": 4,
+  "gold": 150000000,
+  "gold_gain": 0,
+  "exp_display": 70,
+  "town_level": 9
+ },
+ "136": {
+  "id": 136,
+  "type": 2,
+  "group": 8,
+  "level": 5,
+  "gold": 200000000,
+  "gold_gain": 0,
+  "exp_display": 80,
+  "town_level": 10
+ },
+ "137": {
+  "id": 137,
+  "type": 2,
+  "group": 8,
+  "level": 6,
+  "gold": 400000000,
+  "gold_gain": 0,
+  "exp_display": 90,
+  "town_level": 10
+ },
+ "138": {
+  "id": 138,
+  "type": 2,
+  "group": 8,
+  "level": 7,
+  "gold": 800000000,
+  "gold_gain": 0,
+  "exp_display": 100,
+  "town_level": 10
+ },
+ "139": {
+  "id": 139,
+  "type": 2,
+  "group": 8,
+  "level": 8,
+  "gold": 1500000000,
+  "gold_gain": 0,
+  "exp_display": 100,
+  "town_level": 10
+ },
+ "140": {
+  "id": 140,
+  "type": 2,
+  "group": 8,
+  "level": 9,
+  "gold": 3000000000,
+  "gold_gain": 0,
+  "exp_display": 100,
+  "town_level": 10
+ },
+ "141": {
+  "id": 141,
+  "type": 2,
+  "group": 8,
+  "level": 10,
+  "gold": 0,
+  "gold_gain": 0,
+  "exp_display": 0,
+  "town_level": 0
+ }
+}

@@ -228,12 +228,20 @@ func (game *Game) handleIslandRestaurantOpen(client *connection.Client, req *pro
 		seen := map[uint32]bool{}
 		for _, post := range req.GetPostList() {
 			ship := post.GetShipId()
-			if !slices.ContainsFunc(trade.PostList, func(entry *protobuf.PB_TRADE_POST) bool { return entry.GetPostId() == post.GetPostId() }) ||
-				ship != 0 && (ships[ship] == nil || seen[ship]) {
+			if _, duplicate := staff[post.GetPostId()]; duplicate || !slices.ContainsFunc(trade.PostList, func(entry *protobuf.PB_TRADE_POST) bool { return entry.GetPostId() == post.GetPostId() }) {
 				return nil
 			}
-			seen[ship] = ship != 0
+			if ship != 0 {
+				if ships[ship] == nil || seen[ship] {
+					return nil
+				}
+				seen[ship] = true
+			}
 			staff[post.GetPostId()] = ship
+		}
+		// IslandRestaurantPage enables opening only with at least one assistant.
+		if len(seen) == 0 {
+			return nil
 		}
 		if err := state.payOrder(stock); err != nil {
 			reply.Result = result(err)

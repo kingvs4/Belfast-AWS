@@ -37,7 +37,7 @@ const (
 // Atelier materials, augment modules (pushed in SC_14200),
 // activities' own items (in their virtual bag), the island's rewards
 // (addIslandDrops), recording the task progress
-// they cause. Frames, emojis...
+// they cause, and emojis (emoji.go, 补丁 145). Other drop types
 // have no storage yet and are only logged.
 func (tx *Tx) grantDrops(drops []*protobuf.DROPINFO) error {
 	var cats []*protobuf.COMMANDERINFO
@@ -91,11 +91,9 @@ func (tx *Tx) grantDrops(drops []*protobuf.DROPINFO) error {
 				return err
 			}
 		case kind == dropTypeVItem && id == VirtualItemCruisePt:
-			total, err := tx.cruisePt()
-			if err != nil {
+			if err := tx.addCruisePT(count); err != nil {
 				return err
 			}
-			tx.event(TaskEvent{SubType: TaskSubCruisePt, Count: total + count})
 		case kind == dropTypeVItem && id == vitemRemasterTicket:
 			// the War Archives tickets, capped as the client caps them
 			if err := tx.addRemasterTickets(count); err != nil {
@@ -116,6 +114,16 @@ func (tx *Tx) grantDrops(drops []*protobuf.DROPINFO) error {
 			if err := tx.addCityRebuildPt(cityRebuild.ptItems[id], count); err != nil {
 				return err
 			}
+		case kind == dropTypeVItem && vitemLinks[id].VirtualType == virtualTypeFirework:
+			// a firework a reward gives unlocks itself, free (activityfirework.go)
+			if err := tx.unlockFirework(id, false, time.Now()); err != nil {
+				return err
+			}
+		case kind == dropTypeVItem && vitemLinks[id].VirtualType == virtualTypeLoveLetterExp:
+			// the Valentine's sweet memories: exp of the invited medal (activityloveletter.go)
+			if err := tx.addLoveLetterExp(id, count); err != nil {
+				return err
+			}
 		case kind == dropTypeVItem && auction.coins[id]:
 			// Bid Coins (virtual_type 31), kept with the auction's state
 			if err := tx.addAuctionGold(count); err != nil {
@@ -130,12 +138,42 @@ func (tx *Tx) grantDrops(drops []*protobuf.DROPINFO) error {
 			if err := tx.addMetaPt(id, count); err != nil {
 				return err
 			}
+		case kind == dropTypeVItem && pacmanItemActivity(id) != 0:
+			// a reverse pacman activity's items, kept in its list 1 (activityreversepacman.go, 补丁 93)
+			if err := tx.addActivityItem(pacmanItemActivity(id), id, count); err != nil {
+				return err
+			}
+		case kind == dropTypeVItem && townItemActivity(id) != 0:
+			// a town's exp (65010) and gold (65011, x1000), kept with the town (activitytown.go, 补丁 97)
+			if err := tx.addTownItem(id, count); err != nil {
+				return err
+			}
+		case kind == dropTypeVItem && town2ItemActivity(id) != 0:
+			// a TOWN2's 金币 (66011) and 元宝 (66012), kept with the town (activitytown2.go, 补丁 98)
+			if err := tx.addTown2Item(id, count); err != nil {
+				return err
+			}
+		case kind == dropTypeVItem && holidayVillaItemActivity(id) != 0:
+			// a holiday villa's materials, coins and wharf capacity, kept in its list 1 (activityholidayvilla.go, 补丁 94)
+			if err := tx.addActivityItem(holidayVillaItemActivity(id), id, count); err != nil {
+				return err
+			}
+		case kind == dropTypeVItem && vitemLinks[id].VirtualType == virtualTypeVoteTicket:
+			// the popularity vote's tickets: the wallet and the running stage's data3 (activityvote.go, 补丁 83)
+			if err := tx.addVoteTickets(id, count, time.Now()); err != nil {
+				return err
+			}
 		case kind == dropTypeVItem:
 			if err := tx.AddVirtualItem(id, count); err != nil {
 				return err
 			}
 		case kind == dropTypeIconFrame || kind == dropTypeChatFrame || kind == dropTypeCover || kind == dropTypeCombatUI:
 			if err := tx.addAttireFrame(kind, id); err != nil {
+				return err
+			}
+		case kind == dropTypeEmoji && knownEmoji(id):
+			// an emoji, for good (emoji.go, 补丁 145); an unknown one is only logged
+			if err := tx.addEmoji(id); err != nil {
 				return err
 			}
 		case kind == dropTypeRyza:

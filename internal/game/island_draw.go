@@ -92,7 +92,7 @@ func loadIslandDrawData() error {
 // addDrawTickets adds count draws to a draw activity's data1, as the
 // client does with a virtual_type 101 drop.
 func (tx *Tx) addDrawTickets(activityID, count uint32) error {
-	config, ok := activityConfigs[activityID]
+	config, ok := activitySnapshot().configs[activityID]
 	if !ok {
 		return nil
 	}

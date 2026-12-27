@@ -175,6 +175,12 @@ func (game *Game) handleIslandBookUnlock(client *connection.Client, req *protobu
 			if entry.Type == islandBookChar && islandShipOwned(state, entry.UnlockID) {
 				met = true
 			}
+			// InitFishTypeData and OnFishingEnd use saved catches, not a separate condition push.
+			if entry.Type == islandBookFish && !met {
+				met = slices.ContainsFunc(state.private().GetFishSys().GetFishWeight(), func(fish *protobuf.PB_FISH_WEIGHT) bool {
+					return fish.GetFishId() == entry.UnlockID
+				})
+			}
 			if !ok || !met || slices.Contains(book.BookList, id) {
 				return errRefused
 			}

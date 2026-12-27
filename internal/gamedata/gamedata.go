@@ -59,11 +59,20 @@ func ServerFile(name string) ([]byte, error) {
 // file reads a table's file, an error when it is missing (errAbsent when the
 // region has no such file at all) or has no rows.
 func file(name string) ([]byte, error) {
+	raw, _, err := fileAt(name)
+	return raw, err
+}
+
+// fileAt is file with the path the rows were read from: the file a write of
+// the table has to replace (see RawTable).
+func fileAt(name string) ([]byte, string, error) {
 	var raw []byte
 	var err error
+	var path string
 	found := false
 	for _, sub := range []string{"sharecfgdata", "ShareCfg"} {
-		raw, err = os.ReadFile(filepath.Join(RegionDir(), sub, name+".json"))
+		path = filepath.Join(RegionDir(), sub, name+".json")
+		raw, err = os.ReadFile(path)
 		found = found || !errors.Is(err, fs.ErrNotExist)
 		if err == nil && len(bytes.TrimSpace(raw)) > 2 {
 			break
@@ -76,9 +85,9 @@ func file(name string) ([]byte, error) {
 		err = errors.New("no rows")
 	}
 	if err != nil {
-		return nil, fmt.Errorf("config table %s in %s: %w", name, RegionDir(), err)
+		return nil, "", fmt.Errorf("config table %s in %s: %w", name, RegionDir(), err)
 	}
-	return bytes.TrimSpace(raw), nil
+	return bytes.TrimSpace(raw), path, nil
 }
 
 // Table decodes every row of a table into T, keyed by id. Rows that don't fit
@@ -87,6 +96,17 @@ func Table[T any](name string) (map[uint32]T, error) {
 	raw, err := file(name)
 	if err != nil {
 		return nil, err
+	}
+	return DecodeTable[T](name, raw)
+}
+
+// DecodeTable is Table for rows already read (trimmed, non-empty): what a
+// write of a table checks before it replaces the file, so that what is
+// saved is what the next load takes.
+func DecodeTable[T any](name string, raw []byte) (map[uint32]T, error) {
+	raw = bytes.TrimSpace(raw)
+	if len(raw) <= 2 {
+		return nil, fmt.Errorf("config table %s: no rows", name)
 	}
 	// the whole table at once; row by row only when a row doesn't fit T
 	if raw[0] == '[' {

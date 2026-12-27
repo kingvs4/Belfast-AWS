@@ -31,6 +31,9 @@ type skinConfig struct {
 	// "" or {group, index, next...} for the skins that switch between
 	// variants (ShipSkin.IsChangeSkin): owning one owns its group
 	ChangeSkin json.RawMessage `json:"change_skin"`
+
+	// the skin's skin_shop goods (shop_template id), 0 for none
+	ShopID uint32 `json:"shop_id"`
 }
 
 // shipSkin is a ship_skin_template row with its change_skin read.
@@ -42,6 +45,9 @@ type shipSkin struct {
 	// the skin anywhere (ShipWordHelper.GetWordAndCV, from Drop:InitConfig
 	// for a mail or an award), so a skin without one can't be given.
 	words bool
+
+	// the skin's skin_shop goods (shop_template id), 0 for none
+	shopID uint32
 }
 
 var shipSkins map[uint32]shipSkin
@@ -58,7 +64,7 @@ func loadSkinData() error {
 	shipSkins = make(map[uint32]shipSkin, len(rows))
 	for id, row := range rows {
 		_, hasWords := words[id]
-		skin := shipSkin{group: row.ShipGroup, skinType: row.SkinType, words: hasWords}
+		skin := shipSkin{group: row.ShipGroup, skinType: row.SkinType, words: hasWords, shopID: row.ShopID}
 		var change struct {
 			Group uint32 `json:"group"`
 		}

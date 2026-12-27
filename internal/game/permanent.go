@@ -47,8 +47,22 @@ type permanentActivityConfig struct {
 // (ActivityPtData.targets), link_id the boss activity it belongs to
 // (GetActBossLinkPTActID)
 type eventPtConfig struct {
-	Target []uint32 `json:"target"`
-	LinkID uint32   `json:"link_id"`
+	Target     []uint32   `json:"target"`
+	LinkID     uint32     `json:"link_id"`
+	Type       uint32     `json:"type"`
+	PT         uint32     `json:"pt"`
+	DayUnlock  []uint32   `json:"day_unlock"`
+	DropClient [][]uint32 `json:"drop_client"`
+	// the buff pages of a type 74 PT page (activityptbuff.go): none when empty
+	BuffGroup json.RawMessage `json:"buff_group"`
+	// 补丁 88: the buff training of those pages (activityptbuff.go): the levels
+	// that each allow one training, until when it can be trained (a
+	// [[y,m,d],[h,m,s]] table, "always" or "stop"), and the drop of a group's
+	// last buff ([[buff, [type, id, count]], ...] or ""). All three are "" on
+	// the rows without buffs, so they stay raw (ptBuffTargets)
+	TargetBuff  json.RawMessage `json:"target_buff"`
+	BuffTime    json.RawMessage `json:"buff_time"`
+	DropDisplay json.RawMessage `json:"drop_display"`
 }
 
 var (
@@ -136,6 +150,9 @@ func permanentState(ctx context.Context, queries *db.Queries, commanderID uint32
 			msg.PermanentNow = append(msg.PermanentNow, row.ActivityID)
 		}
 	}
+	if msg.Progress, err = permanentProgress(ctx, queries, commanderID); err != nil {
+		return nil, err
+	}
 	return msg, nil
 }
 
@@ -151,7 +168,7 @@ func (game *Game) handlePermanentStart(client *connection.Client, req *protobuf.
 	ctx := context.Background()
 	id := req.GetActivityId()
 	kind := permanentType(id)
-	config, ok := activityConfigs[id]
+	config, ok := activitySnapshot().configs[id]
 	if kind == 0 || !ok {
 		return client.Send(&protobuf.SC_11207{Result: result(errRefused)})
 	}
@@ -202,7 +219,7 @@ func (game *Game) handlePermanentEnd(client *connection.Client, req *protobuf.CS
 	ctx := context.Background()
 	id := req.GetActivityId()
 	typ := req.GetTyp()
-	config, ok := activityConfigs[id]
+	config, ok := activitySnapshot().configs[id]
 	if permanentType(id) == 0 || !ok || (typ != permanentFinish && typ != permanentStop) {
 		return client.Send(&protobuf.SC_11209{Result: result(errRefused)})
 	}
@@ -299,17 +316,38 @@ func (tx *Tx) dropUnclaimedTasks(ids []uint32) error {
 }
 
 // permanentClaimedTasks are the claimed tasks of the commander's running
-// permanent task lists: TaskProxy keeps them as finished (SC_20001 with
-// their submit_time) and canPermanentFinish reads the last day's from there.
+// permanent task lists and of the task lists of their Capsule Rerun until
+// they end (as in commanderActivities): TaskProxy keeps them as finished
+// (SC_20001 with their submit_time), canPermanentFinish reads the last day's
+// from there and CoreLoginTemplatePage.UpdateTask asserts each day's task is
+// in data or finishData.
 func permanentClaimedTasks(ctx context.Context, queries *db.Queries, commanderID uint32) (map[uint32]bool, error) {
 	rows, err := queries.ListPermanentActivities(ctx, commanderID)
 	if err != nil {
 		return nil, err
 	}
-	tasks := map[uint32]bool{}
+	var running []uint32
 	for _, row := range rows {
-		config, ok := activityConfigs[row.ActivityID]
-		if !row.Running || !ok || config.Type != activityTypeTaskList {
+		if row.Running {
+			running = append(running, row.ActivityID)
+		}
+	}
+	reruns, err := queries.ListRemasters(ctx, commanderID)
+	if err != nil {
+		return nil, err
+	}
+	if len(reruns) > 0 {
+		latest, now := reruns[len(reruns)-1], time.Now()
+		for id, stop := range rerunActivityStops(latest.RemasterID, latest.TimerID) {
+			if stop.After(now) {
+				running = append(running, id)
+			}
+		}
+	}
+	tasks := map[uint32]bool{}
+	for _, activityID := range running {
+		config, ok := activitySnapshot().configs[activityID]
+		if !ok || config.Type != activityTypeTaskList {
 			continue
 		}
 		for _, id := range config.tasks {

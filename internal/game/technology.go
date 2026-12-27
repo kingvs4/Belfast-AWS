@@ -486,8 +486,8 @@ func researchDrops(config researchConfig) []*protobuf.DROPINFO {
 // researchCatchupDrop is the catch-up blueprints a claimed project adds
 // (catchup_list) for the ship the commander picked (wiki: extra blueprints
 // with every research done, 300 priority ones per series shared by its
-// priority ships, 150 per decisive ship: obtain_max / obtain_max_per_ur),
-// guessed as many as the project's own blueprints (one per two hours).
+// priority ships, 150 per decisive ship: obtain_max / obtain_max_per_ur), 1 to
+// 3 a project (wiki), see researchExtraBlueprints.
 // TechnologyProxy:addCatupPrintsNum counts them on the client.
 func (tx *Tx) researchCatchupDrop(config researchConfig) ([]*protobuf.DROPINFO, error) {
 	state, err := researchState(tx.ctx, tx.Queries, tx.commanderID)
@@ -516,7 +516,7 @@ func (tx *Tx) researchCatchupDrop(config researchConfig) ([]*protobuf.DROPINFO, 
 	if got >= top {
 		return nil, nil
 	}
-	count := min(max(1, config.Time/7200), top-got)
+	count := min(researchExtraBlueprints(config.Time), top-got)
 	err = tx.AddTechnologyCatchup(tx.ctx, db.AddTechnologyCatchupParams{CommanderID: tx.commanderID, Version: state.CatchupVersion, ShipGroup: group, Number: count})
 	if err != nil {
 		return nil, err
@@ -537,7 +537,12 @@ func (tx *Tx) claimResearch(config researchConfig) (*protobuf.TECHNOLOGYDROP, er
 	if err != nil {
 		return nil, err
 	}
-	return &protobuf.TECHNOLOGYDROP{CommonList: drops, CatchupList: catchup}, tx.dropResearchTask(config)
+	// the extra blueprints of a running technology catch-up activity (type 69)
+	catchupAct, err := tx.researchActivityDrop(config)
+	if err != nil {
+		return nil, err
+	}
+	return &protobuf.TECHNOLOGYDROP{CommonList: drops, CatchupList: catchup, CatchupactList: catchupAct}, tx.dropResearchTask(config)
 }
 
 // rerollResearch draws new offers after a project left them (claimed or
@@ -635,7 +640,7 @@ func (game *Game) handleFinishResearch(client *connection.Client, req *protobuf.
 		if err != nil {
 			return err
 		}
-		reply.CommonList, reply.CatchupList = drop.CommonList, drop.CatchupList
+		reply.CommonList, reply.CatchupList, reply.CatchupactList = drop.CommonList, drop.CatchupList, drop.CatchupactList
 		reply.RefreshList, err = tx.rerollResearch()
 		return err
 	})

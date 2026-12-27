@@ -93,7 +93,7 @@ func (game *Game) handleUpdateActivityTaskProgress(client *connection.Client, re
 	err := func() error {
 		for _, info := range req.GetProgressinfo() {
 			config, ok := taskConfigs[info.GetTaskId()]
-			activity, isActivity := activityConfigs[info.GetActId()]
+			activity, isActivity := activitySnapshot().configs[info.GetActId()]
 			if !ok || !isActivity || !clientTaskSubType(config.SubType) || !normalTaskActivityTypes[activity.Type] {
 				return errRefused
 			}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
+	"math"
 	"slices"
 	"time"
 
@@ -279,11 +280,16 @@ func (game *Game) handleAtelierComposite(client *connection.Client, req *protobu
 				used = row.Used
 			}
 		}
-		if recipe.ItemNum >= 0 && used+times > uint32(recipe.ItemNum) {
+		// against what is left: used+times is uint32 and wrapped past the
+		// limit when times was near 2^32 (patch 132)
+		if recipe.ItemNum >= 0 && times > uint32(recipe.ItemNum)-min(used, uint32(recipe.ItemNum)) {
 			return errRefused
 		}
 		filled := map[uint32]bool{}
-		spent := map[uint32]uint32{}
+		// uint64: a material in k circles costs k*times, which in uint32
+		// wrapped to next to nothing (an unlimited recipe whose circles all
+		// take one material, times near 2^32/k, patch 132)
+		spent := map[uint32]uint64{}
 		for _, entry := range req.GetItems() {
 			circleID, itemID := entry.GetKey(), entry.GetValue()
 			circle, ok := atelierCircles[circleID]
@@ -291,10 +297,14 @@ func (game *Game) handleAtelierComposite(client *connection.Client, req *protobu
 				return errRefused
 			}
 			filled[circleID] = true
-			spent[itemID] += times
+			spent[itemID] += uint64(times)
 		}
 		for _, itemID := range slices.Sorted(maps.Keys(spent)) {
-			n, err := tx.SpendAtelierItem(tx.ctx, db.SpendAtelierItemParams{CommanderID: tx.commanderID, ItemID: itemID, Count: spent[itemID]})
+			// the count held is a uint32: more can't be there
+			if spent[itemID] > math.MaxUint32 {
+				return ErrNotEnough
+			}
+			n, err := tx.SpendAtelierItem(tx.ctx, db.SpendAtelierItemParams{CommanderID: tx.commanderID, ItemID: itemID, Count: uint32(spent[itemID])})
 			if err != nil {
 				return err
 			}

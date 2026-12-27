@@ -1,0 +1,1430 @@
+{
+ "1": {
+  "id": 1,
+  "type": 1,
+  "need": [
+   68694,
+   1
+  ],
+  "love_point": 1,
+  "love_level": [
+   [
+    1,
+    1
+   ],
+   [
+    2,
+    3
+   ],
+   [
+    3,
+    5
+   ],
+   [
+    4,
+    7
+   ],
+   [
+    5,
+    9
+   ]
+  ],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "2": {
+  "id": 2,
+  "type": 1,
+  "need": [
+   68694,
+   1
+  ],
+  "love_point": 1,
+  "love_level": [
+   [
+    1,
+    1
+   ],
+   [
+    2,
+    3
+   ],
+   [
+    3,
+    5
+   ],
+   [
+    4,
+    7
+   ],
+   [
+    5,
+    9
+   ]
+  ],
+  "unlock_story_id": 2066001,
+  "optional_levels": []
+ },
+ "3": {
+  "id": 3,
+  "type": 1,
+  "need": [
+   68694,
+   1
+  ],
+  "love_point": 1,
+  "love_level": [
+   [
+    1,
+    1
+   ],
+   [
+    2,
+    3
+   ],
+   [
+    3,
+    5
+   ],
+   [
+    4,
+    7
+   ],
+   [
+    5,
+    9
+   ]
+  ],
+  "unlock_story_id": 2066002,
+  "optional_levels": []
+ },
+ "4": {
+  "id": 4,
+  "type": 1,
+  "need": [
+   68694,
+   1
+  ],
+  "love_point": 1,
+  "love_level": [
+   [
+    1,
+    1
+   ],
+   [
+    2,
+    3
+   ],
+   [
+    3,
+    5
+   ],
+   [
+    4,
+    7
+   ],
+   [
+    5,
+    9
+   ]
+  ],
+  "unlock_story_id": 7970,
+  "optional_levels": []
+ },
+ "5": {
+  "id": 5,
+  "type": 1,
+  "need": [
+   68694,
+   1
+  ],
+  "love_point": 1,
+  "love_level": [
+   [
+    1,
+    1
+   ],
+   [
+    2,
+    3
+   ],
+   [
+    3,
+    5
+   ],
+   [
+    4,
+    7
+   ],
+   [
+    5,
+    9
+   ]
+  ],
+  "unlock_story_id": 7972,
+  "optional_levels": []
+ },
+ "6": {
+  "id": 6,
+  "type": 1,
+  "need": [
+   68694,
+   1
+  ],
+  "love_point": 1,
+  "love_level": [
+   [
+    1,
+    1
+   ],
+   [
+    2,
+    3
+   ],
+   [
+    3,
+    5
+   ],
+   [
+    4,
+    7
+   ],
+   [
+    5,
+    9
+   ]
+  ],
+  "unlock_story_id": 2066003,
+  "optional_levels": []
+ },
+ "7": {
+  "id": 7,
+  "type": 1,
+  "need": [
+   68694,
+   1
+  ],
+  "love_point": 1,
+  "love_level": [
+   [
+    1,
+    1
+   ],
+   [
+    2,
+    3
+   ],
+   [
+    3,
+    5
+   ],
+   [
+    4,
+    7
+   ],
+   [
+    5,
+    9
+   ]
+  ],
+  "unlock_story_id": 2066003,
+  "optional_levels": []
+ },
+ "8": {
+  "id": 8,
+  "type": 1,
+  "need": [
+   68694,
+   1
+  ],
+  "love_point": 1,
+  "love_level": [
+   [
+    1,
+    1
+   ],
+   [
+    2,
+    3
+   ],
+   [
+    3,
+    5
+   ],
+   [
+    4,
+    7
+   ],
+   [
+    5,
+    9
+   ]
+  ],
+  "unlock_story_id": 2066004,
+  "optional_levels": []
+ },
+ "9": {
+  "id": 9,
+  "type": 1,
+  "need": [
+   68694,
+   1
+  ],
+  "love_point": 1,
+  "love_level": [
+   [
+    1,
+    1
+   ],
+   [
+    2,
+    3
+   ],
+   [
+    3,
+    5
+   ],
+   [
+    4,
+    7
+   ],
+   [
+    5,
+    9
+   ]
+  ],
+  "unlock_story_id": 2066004,
+  "optional_levels": []
+ },
+ "10": {
+  "id": 10,
+  "type": 1,
+  "need": [
+   68694,
+   1
+  ],
+  "love_point": 1,
+  "love_level": [
+   [
+    1,
+    1
+   ],
+   [
+    2,
+    3
+   ],
+   [
+    3,
+    5
+   ],
+   [
+    4,
+    7
+   ],
+   [
+    5,
+    9
+   ]
+  ],
+  "unlock_story_id": 2066005,
+  "optional_levels": []
+ },
+ "11": {
+  "id": 11,
+  "type": 1,
+  "need": [
+   68694,
+   1
+  ],
+  "love_point": 1,
+  "love_level": [
+   [
+    1,
+    1
+   ],
+   [
+    2,
+    3
+   ],
+   [
+    3,
+    5
+   ],
+   [
+    4,
+    7
+   ],
+   [
+    5,
+    9
+   ]
+  ],
+  "unlock_story_id": 2066005,
+  "optional_levels": []
+ },
+ "12": {
+  "id": 12,
+  "type": 1,
+  "need": [
+   68694,
+   1
+  ],
+  "love_point": 1,
+  "love_level": [
+   [
+    1,
+    1
+   ],
+   [
+    2,
+    3
+   ],
+   [
+    3,
+    5
+   ],
+   [
+    4,
+    7
+   ],
+   [
+    5,
+    9
+   ]
+  ],
+  "unlock_story_id": 2066006,
+  "optional_levels": []
+ },
+ "13": {
+  "id": 13,
+  "type": 1,
+  "need": [
+   68694,
+   1
+  ],
+  "love_point": 1,
+  "love_level": [
+   [
+    1,
+    1
+   ],
+   [
+    2,
+    3
+   ],
+   [
+    3,
+    5
+   ],
+   [
+    4,
+    7
+   ],
+   [
+    5,
+    9
+   ]
+  ],
+  "unlock_story_id": 7993,
+  "optional_levels": []
+ },
+ "101": {
+  "id": 101,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "102": {
+  "id": 102,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "103": {
+  "id": 103,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "104": {
+  "id": 104,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "105": {
+  "id": 105,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "106": {
+  "id": 106,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "107": {
+  "id": 107,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "108": {
+  "id": 108,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "109": {
+  "id": 109,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "110": {
+  "id": 110,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "111": {
+  "id": 111,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "112": {
+  "id": 112,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "113": {
+  "id": 113,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "114": {
+  "id": 114,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "201": {
+  "id": 201,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "301": {
+  "id": 301,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "305": {
+  "id": 305,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "401": {
+  "id": 401,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "404": {
+  "id": 404,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "405": {
+  "id": 405,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "406": {
+  "id": 406,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "501": {
+  "id": 501,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "502": {
+  "id": 502,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "505": {
+  "id": 505,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "511": {
+  "id": 511,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "605": {
+  "id": 605,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "611": {
+  "id": 611,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "703": {
+  "id": 703,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "704": {
+  "id": 704,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "705": {
+  "id": 705,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "708": {
+  "id": 708,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "803": {
+  "id": 803,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "804": {
+  "id": 804,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "806": {
+  "id": 806,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "808": {
+  "id": 808,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "902": {
+  "id": 902,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "906": {
+  "id": 906,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "907": {
+  "id": 907,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "912": {
+  "id": 912,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "1001": {
+  "id": 1001,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "1002": {
+  "id": 1002,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "1004": {
+  "id": 1004,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "1005": {
+  "id": 1005,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "1007": {
+  "id": 1007,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "1011": {
+  "id": 1011,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "1103": {
+  "id": 1103,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "1104": {
+  "id": 1104,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "1105": {
+  "id": 1105,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "1106": {
+  "id": 1106,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "1108": {
+  "id": 1108,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "1205": {
+  "id": 1205,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "1210": {
+  "id": 1210,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "1211": {
+  "id": 1211,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "1302": {
+  "id": 1302,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "1307": {
+  "id": 1307,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "1309": {
+  "id": 1309,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "1312": {
+  "id": 1312,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "1404": {
+  "id": 1404,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "1405": {
+  "id": 1405,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "1410": {
+  "id": 1410,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "1411": {
+  "id": 1411,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "1414": {
+  "id": 1414,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "1503": {
+  "id": 1503,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "1505": {
+  "id": 1505,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "1510": {
+  "id": 1510,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "1511": {
+  "id": 1511,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "2205": {
+  "id": 2205,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "2207": {
+  "id": 2207,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "2307": {
+  "id": 2307,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "2312": {
+  "id": 2312,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "2414": {
+  "id": 2414,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "2503": {
+  "id": 2503,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "2506": {
+  "id": 2506,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "2508": {
+  "id": 2508,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "2513": {
+  "id": 2513,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "2602": {
+  "id": 2602,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "2606": {
+  "id": 2606,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "2607": {
+  "id": 2607,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "2609": {
+  "id": 2609,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "2610": {
+  "id": 2610,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "2612": {
+  "id": 2612,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "2705": {
+  "id": 2705,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "2707": {
+  "id": 2707,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "2712": {
+  "id": 2712,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "2714": {
+  "id": 2714,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "2801": {
+  "id": 2801,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "2802": {
+  "id": 2802,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "2804": {
+  "id": 2804,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "2807": {
+  "id": 2807,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "2809": {
+  "id": 2809,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "2810": {
+  "id": 2810,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "2812": {
+  "id": 2812,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "2910": {
+  "id": 2910,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "2911": {
+  "id": 2911,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "2914": {
+  "id": 2914,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "3003": {
+  "id": 3003,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "3008": {
+  "id": 3008,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "3013": {
+  "id": 3013,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "3107": {
+  "id": 3107,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "3112": {
+  "id": 3112,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "3213": {
+  "id": 3213,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "3307": {
+  "id": 3307,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "3309": {
+  "id": 3309,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "3312": {
+  "id": 3312,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "3314": {
+  "id": 3314,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "3411": {
+  "id": 3411,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "3414": {
+  "id": 3414,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "3505": {
+  "id": 3505,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "3510": {
+  "id": 3510,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "3511": {
+  "id": 3511,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ },
+ "3514": {
+  "id": 3514,
+  "type": 2,
+  "need": [],
+  "love_point": 1,
+  "love_level": [],
+  "unlock_story_id": 0,
+  "optional_levels": []
+ }
+}

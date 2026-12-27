@@ -36,6 +36,8 @@
   import Broadcast from './pages/content/Broadcast.svelte'
   import Codes from './pages/content/Codes.svelte'
   import Events from './pages/content/Events.svelte'
+  import GlobalActivities from './pages/content/GlobalActivities.svelte'
+  import Reruns from './pages/content/Reruns.svelte'
   import SharedData from './pages/content/SharedData.svelte'
   import Settings from './pages/server/Settings.svelte'
   import Logs from './pages/server/Logs.svelte'
@@ -85,6 +87,8 @@
     ['/broadcast', Broadcast],
     ['/codes', Codes],
     ['/events', Events],
+    ['/events/activities', GlobalActivities],
+    ['/events/reruns', Reruns],
     ['/events/shared', SharedData],
     ['/settings', Settings],
     ['/logs', Logs],

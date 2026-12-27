@@ -392,7 +392,30 @@ type eventActivityTemplate struct {
 
 // contentActivities is activity_template with each row's name: its activity_const
 // key, else its page's class, else its title image.
-var contentActivities = sync.OnceValues(func() (map[uint32]eventActivityRow, error) {
+var contentActivitiesCache struct {
+	sync.Mutex
+	generation uint64
+	loaded     bool
+	rows       map[uint32]eventActivityRow
+	err        error
+}
+
+// contentActivities is loadContentActivities, read again whenever the
+// activity configs were reloaded (game.ActivityGeneration), so the schedule
+// shows the rules the server runs.
+func contentActivities() (map[uint32]eventActivityRow, error) {
+	cache := &contentActivitiesCache
+	cache.Lock()
+	defer cache.Unlock()
+	generation := game.ActivityGeneration()
+	if !cache.loaded || cache.generation != generation {
+		cache.rows, cache.err = loadContentActivities()
+		cache.generation, cache.loaded = generation, true
+	}
+	return cache.rows, cache.err
+}
+
+func loadContentActivities() (map[uint32]eventActivityRow, error) {
 	rows, err := gamedata.Table[eventActivityTemplate]("activity_template")
 	if err != nil {
 		return nil, err
@@ -430,7 +453,7 @@ var contentActivities = sync.OnceValues(func() (map[uint32]eventActivityRow, err
 		}
 	}
 	return byID, nil
-})
+}
 
 // eventsWindow is how far back the events screen lists ended activities.
 const eventsWindow = 60 * 24 * time.Hour

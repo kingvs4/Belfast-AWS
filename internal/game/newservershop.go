@@ -76,7 +76,7 @@ func loadNewServerShopData() error {
 func newUserActivities(ctx context.Context, queries *db.Queries, commanderID uint32, now time.Time) (map[uint32]uint32, error) {
 	own := map[uint32]uint32{}
 	var registered time.Time
-	for id, config := range activityConfigs {
+	for id, config := range activitySnapshot().configs {
 		if config.Time.NewUser == nil || now.Before(config.Time.Start) || !now.Before(config.Time.End) {
 			continue
 		}
@@ -216,7 +216,9 @@ func (game *Game) handleNewServerShopShopping(client *connection.Client, req *pr
 		}
 		id := req.GetGoodsid()
 		goods, ok := newServerShopGoods[config.Type][id]
-		if !ok || !slices.Contains(ids, id) || goods.ResourceCategory != dropTypeResource {
+		// 8133 prices every good in a virtual item (66132, category 8), so a
+		// player_resource-only check refused the whole shop.
+		if !ok || !slices.Contains(ids, id) || (goods.ResourceCategory != dropTypeResource && goods.ResourceCategory != dropTypeVItem) {
 			return errRefused
 		}
 		if config.Type == activityTypeNewServerShop {
@@ -247,7 +249,15 @@ func (game *Game) handleNewServerShopShopping(client *connection.Client, req *pr
 			return errRefused
 		}
 		price := goods.ResourceNum - min(goods.Discount, goods.ResourceNum)
-		if err := tx.SpendShopResource(goods.ResourceType, price*times); err != nil {
+		switch goods.ResourceCategory {
+		case dropTypeResource:
+			err = tx.SpendShopResource(goods.ResourceType, price*times)
+		case dropTypeVItem:
+			err = tx.SpendVirtualCounter(goods.ResourceType, price*times)
+		default:
+			err = errRefused
+		}
+		if err != nil {
 			return err
 		}
 		if err := tx.grantDrops(drops); err != nil {

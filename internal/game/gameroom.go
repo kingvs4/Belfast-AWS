@@ -280,7 +280,9 @@ func (game *Game) handleGameRoomExchangeCoin(client *connection.Client, req *pro
 			return err
 		}
 		times := req.GetTimes()
-		if times == 0 || owned+times > gameRoomSettings.coinMax {
+		// compared with the room left, not owned+times: a times near 2^32
+		// wraps that sum back under game_coin_max (patch 130)
+		if times == 0 || times > gameRoomSettings.coinMax-min(owned, gameRoomSettings.coinMax) {
 			return errRefused
 		}
 		gold := uint32(0)

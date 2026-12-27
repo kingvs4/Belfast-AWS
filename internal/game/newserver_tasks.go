@@ -33,7 +33,7 @@ var newServerTaskOwners map[uint32]bool
 // ActivityProxy's newUserActivities. A newer event supersedes an older one.
 func newServerActivity(commander db.Commander, now time.Time) (activityConfig, bool) {
 	var selected activityConfig
-	for _, config := range activityConfigs {
+	for _, config := range activitySnapshot().configs {
 		if config.Type != activityTypeNewServerTasks {
 			continue
 		}
@@ -55,7 +55,7 @@ func newServerTaskIDs(config activityConfig) []uint32 {
 }
 
 func isNewServerTask(id uint32) bool {
-	return newServerTaskOwners[id]
+	return activitySnapshot().newServerOwners[id]
 }
 
 func newServerTaskAllowed(ctx context.Context, queries *db.Queries, commander, task uint32, now time.Time) (bool, error) {

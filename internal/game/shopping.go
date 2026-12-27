@@ -305,8 +305,8 @@ func oilBought(purchases map[uint32]uint32) uint32 {
 
 // streetDiscount is the discount the general shop sells a row at, false
 // when it isn't in stock.
-func streetDiscount(id uint32) (uint32, bool) {
-	for _, goods := range shopStreetGoods {
+func streetDiscount(id uint32, now time.Time) (uint32, bool) {
+	for _, goods := range streetGoods(now) {
 		if goods[0] == id {
 			return goods[1], true
 		}
@@ -365,7 +365,7 @@ func (tx *Tx) buyGoods(id, count uint32, now time.Time) ([]*protobuf.DROPINFO, e
 	switch goods.Genre {
 	case genreShoppingStreet:
 		// one of each in stock (SC_22102)
-		if discount, ok = streetDiscount(id); !ok || purchases[id] > 0 {
+		if discount, ok = streetDiscount(id, now); !ok || purchases[id] > 0 {
 			return nil, errRefused
 		}
 	case genreArenaShop:
@@ -432,6 +432,14 @@ func (tx *Tx) buyGoods(id, count uint32, now time.Time) ([]*protobuf.DROPINFO, e
 		// a DROP_TYPE_SKIN there would make a time-limited one permanent,
 		// so none is sent
 		err = tx.buySkin(goods, count, now)
+		if err == nil {
+			// the return-skin PT pages count each skin bought (activityptcount.go)
+			err = tx.recordPTSkin(id)
+		}
+		if err == nil {
+			// so do the skin coupon pages (activitycoupon.go)
+			err = tx.recordCouponPurchase(id, now)
+		}
 	default:
 		err = errRefused
 	}
@@ -448,7 +456,12 @@ func (tx *Tx) buyGoods(id, count uint32, now time.Time) ([]*protobuf.DROPINFO, e
 	if err == nil {
 		switch goods.Genre {
 		case genreShoppingStreet:
-			tx.event(TaskEvent{SubType: 150, Count: 1})
+			for _, drop := range drops {
+				tx.event(TaskEvent{SubType: 150, Target: drop.GetId(), Count: drop.GetNumber()})
+				// the supply shop's appearance boxes (51405's 29211: buy 20 of
+				// item 30390, "通过补给商店-军火购买"): the same item bought
+				tx.event(TaskEvent{SubType: 52, Target: drop.GetId(), Count: drop.GetNumber()})
+			}
 		case genreArenaShop:
 			tx.event(TaskEvent{SubType: 155, Count: 1})
 		case genreGiftPackage:

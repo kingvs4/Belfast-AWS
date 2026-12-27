@@ -97,8 +97,8 @@ func gatherPos(id, since uint32) uint32 {
 // gatherVisible tells whether a resource is on the island for its owner
 // (own) or a visitor.
 func (state *islandState) gatherVisible(id uint32, own bool) bool {
-	config := productionGathers[id]
-	return config.ActivityID == 0 && state.productionHasAbility(config.AbilityID) && (own || config.Show != wildShowOwner)
+	config, ok := productionGathers[id]
+	return ok && config.ActivityID == 0 && state.productionHasAbility(config.AbilityID) && (own || config.Show != wildShowOwner)
 }
 
 // wildGathers are the island's resources as the client gets them

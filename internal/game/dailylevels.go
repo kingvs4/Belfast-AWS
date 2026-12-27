@@ -419,12 +419,12 @@ func battleEndOil(ships map[uint32]db.Ship) uint32 {
 // exp and cost oil). As the client does on the reply, a win (score above C)
 // spends an attempt and the fleet's end-of-battle oil (battleEndOil, the
 // start oil went at CS_40001), and an S rank makes the stage quick battle
-// ready (DailyLevelProxy:AddQuickStage). A win drops the stage's awards
-// (dailyStage.roll), counts for the daily challenge and enemy sunk tasks,
-// and gives the ships expedition exp x rank x morale (x MVP / flagship) and
-// affinity, as a campaign battle without its x2 (scenarioExpRate): the
-// wiki's S-rank EXP of every daily stage it lists is the stage's exp x 1.2.
-// A loss gives nothing (the wiki: no exp). Commander exp is not given (no
+// ready (DailyLevelProxy:AddQuickStage). All valid results count as a daily
+// challenge attempt for tasks. A win drops awards (dailyStage.roll), counts
+// for daily wins and enemies sunk, and gives the ships expedition exp x rank
+// x morale (x MVP / flagship) and affinity, as a campaign battle without its
+// x2 (scenarioExpRate): the wiki's S-rank EXP is the stage's exp x 1.2.
+// A loss gives no rewards. Commander exp is not given (no
 // table, capture or wiki number for a daily battle), nor meowfficer exp
 // (the client's Exit never reads commander_exp).
 func (game *Game) finishDaily(client *connection.Client, req *protobuf.CS_40003) error {
@@ -437,6 +437,12 @@ func (game *Game) finishDaily(client *connection.Client, req *protobuf.CS_40003)
 	score := min(req.GetScore(), scoreS)
 	reply := &protobuf.SC_40004{Result: result(nil)}
 	if score <= scoreC {
+		if err := game.tx(ctx, client, func(tx *Tx) error {
+			tx.event(TaskEvent{SubType: TaskSubDailyChallenge, Count: 1})
+			return nil
+		}); err != nil {
+			return err
+		}
 		return client.Send(reply)
 	}
 	stats := req.GetStatistics()
@@ -467,6 +473,9 @@ func (game *Game) finishDaily(client *connection.Client, req *protobuf.CS_40003)
 		tx.event(TaskEvent{SubType: TaskSubDailyChallenge, Count: 1})
 		if kills := uint32(len(req.GetKillIdList())); kills > 0 {
 			tx.event(TaskEvent{SubType: TaskSubDefeatEnemy, Count: kills})
+		}
+		if err := tx.recordPTBattle(uint32(len(req.GetKillIdList()))); err != nil {
+			return err
 		}
 		if ships.techLevel {
 			tx.techPointsChanged()
@@ -501,6 +510,10 @@ func (game *Game) finishDaily(client *connection.Client, req *protobuf.CS_40003)
 			}
 		}
 		reply.DropInfo = stage.roll(score)
+		// the "limited-time up reward" of a running type 126 activity (activitydailybonus.go)
+		if reply.DropInfo, err = tx.addDailyBonus(reply.DropInfo, stage.level, 1, now); err != nil {
+			return err
+		}
 		return tx.grantDrops(reply.DropInfo)
 	})
 	if err != nil {
@@ -560,7 +573,7 @@ func (game *Game) handleDailyQuickBattle(client *connection.Client, req *protobu
 		if err != nil {
 			return err
 		}
-		if used+req.GetCnt() > stage.level.limit {
+		if used >= stage.level.limit || req.GetCnt() > stage.level.limit-used {
 			return errRefused
 		}
 		if err := saveDailyAttempts(ctx, tx.Queries, client.CommanderID, stage.level, used+req.GetCnt(), now); err != nil {
@@ -570,6 +583,10 @@ func (game *Game) handleDailyQuickBattle(client *connection.Client, req *protobu
 		tx.event(TaskEvent{SubType: TaskSubDailyStage, Target: stage.id, Count: req.GetCnt()})
 		for range req.GetCnt() {
 			drops := stage.roll(scoreS)
+			var err error
+			if drops, err = tx.addDailyBonus(drops, stage.level, 1, now); err != nil {
+				return err
+			}
 			reply.RewardList = append(reply.RewardList, &protobuf.QUICK_REWARD{DropList: drops})
 			if err := tx.grantDrops(drops); err != nil {
 				return err

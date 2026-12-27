@@ -99,6 +99,7 @@ func loadChapterAutoData() error {
 		gamedata.Load("item_virtual_data_statistics", &vitems),
 		gamedata.Load("item_data_statistics", &items),
 		loadWorldAutoData,
+		loadRushAutoData, // 补丁 92
 		func() (err error) {
 			gameset, err = gamedata.Gameset()
 			return err
@@ -381,6 +382,13 @@ func (game *Game) handleStartChapterAuto(client *connection.Client, req *protobu
 }
 
 func (tx *Tx) startChapterAuto(req *protobuf.CS_13012, now time.Time) ([]*protobuf.CHAPTER_AUTO_BATTLE, error) {
+	if req.GetType() == chapterAutoRush {
+		session, err := loadChapter(tx.ctx, tx.Queries, tx.commanderID)
+		if err != nil || session != nil {
+			return nil, cmp.Or(err, errRefused)
+		}
+		return tx.startRushAuto(req, now) // 补丁 92 (chapterautorush.go)
+	}
 	id, num, tickets := req.GetId(), req.GetNum(), req.GetTicketNum()
 	config, ok := chapterAutoConfigs[id]
 	if req.GetType() != chapterAutoCampaign || !ok || chapterTemplates[id] == nil || num == 0 || tickets > num {
@@ -390,6 +398,10 @@ func (tx *Tx) startChapterAuto(req *protobuf.CS_13012, now time.Time) ([]*protob
 	// the button without one, GetCommissionDoingType)
 	running, err := tx.ListChapterAutoBattles(tx.ctx, tx.commanderID)
 	if err != nil || len(running) > 0 {
+		return nil, cmp.Or(err, errRefused)
+	}
+	session, err := loadChapter(tx.ctx, tx.Queries, tx.commanderID)
+	if err != nil || session != nil {
 		return nil, cmp.Or(err, errRefused)
 	}
 	progress, err := chapterProgress(tx.ctx, tx.Queries, tx.commanderID, id)
@@ -500,6 +512,9 @@ func (tx *Tx) endChapterAuto(now time.Time) (*protobuf.SC_13015, error) {
 	if battles[0].Type == chapterAutoWorld {
 		return tx.endWorldChapterAuto(battles, now)
 	}
+	if battles[0].Type == chapterAutoRush {
+		return tx.endRushAuto(battles, now) // 补丁 92 (chapterautorush.go)
+	}
 	state, err := chapterAutoState(tx.ctx, tx.Queries, tx.commanderID, now)
 	if err != nil {
 		return nil, err
@@ -559,7 +574,8 @@ func (tx *Tx) endChapterAuto(now time.Time) (*protobuf.SC_13015, error) {
 		expBooks += config.ExpBooks
 		tx.event(
 			TaskEvent{SubType: TaskSubWin, Count: config.EnemyTimes + 1},
-			TaskEvent{SubType: TaskSubDefeatBoss, Count: 1},
+			// the chapter's boss, as battle.go counts it (sub_type 21 target_id)
+			TaskEvent{SubType: TaskSubDefeatBoss, Target: battle.ChapterID, Count: 1},
 		)
 	}
 	if expBooks > 0 {

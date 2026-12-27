@@ -2,6 +2,7 @@ package game
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"google.golang.org/protobuf/proto"
@@ -55,9 +56,15 @@ const bossHpMax = 10000
 var activityBossMilestones = []uint32{7500, 5000, 2500, 0}
 
 // activity_event_worldboss row (ActivityBossConfig): boss_id[1] is the
-// boss's extraenemy_template
+// boss's extraenemy_template; the rest is its stages (activityboss52.go)
 type activityWorldBossConfig struct {
-	BossID []uint32 `json:"boss_id"`
+	BossID           []uint32        `json:"boss_id"`
+	DamageResource   uint32          `json:"damage_resource"`
+	Ticket           uint32          `json:"ticket"`
+	NormalExpedition []uint32        `json:"normal_expedition"`
+	ExExpedition     uint32          `json:"ex_expedition"`
+	DropNum          json.RawMessage `json:"normal_expedition_drop_num"`
+	UseOilLimit      [][]uint32      `json:"use_oil_limit"`
 }
 
 // extraenemy_template row: a server-wide boss and its HP
@@ -98,7 +105,7 @@ func bossHpRate(hp, damage uint32) uint32 {
 // (ActivityProxy:GetActBossLinkPTActID).
 func bossPtActivities(id uint32) []uint32 {
 	var linked []uint32
-	for _, config := range activityConfigs {
+	for _, config := range activitySnapshot().configs {
 		if config.Type != activityTypePTBuff && config.Type != activityTypePTBuffMark2 {
 			continue
 		}

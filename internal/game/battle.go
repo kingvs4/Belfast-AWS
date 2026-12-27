@@ -2,6 +2,9 @@ package game
 
 import (
 	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
 	"math/rand/v2"
 	"time"
 
@@ -60,6 +63,15 @@ const (
 // (battleStartOil, refused without enough).
 func (game *Game) handleBeginStage(client *connection.Client, req *protobuf.CS_40001) error {
 	ctx := context.Background()
+	if req.GetSystem() == systemBossRush {
+		return game.beginBossRush(client, req)
+	}
+	if req.GetSystem() == systemBossSingleVariable {
+		return game.beginClue(client, req)
+	}
+	if req.GetSystem() == systemBossRushEX {
+		return game.beginBossRush(client, req) // 补丁 91: E.X, the round's system is checked there
+	}
 	if req.GetSystem() == systemDuel {
 		return game.beginDuel(client, req)
 	}
@@ -78,13 +90,39 @@ func (game *Game) handleBeginStage(client *connection.Client, req *protobuf.CS_4
 	if req.GetSystem() == systemWorld {
 		return game.beginWorld(client, req)
 	}
+	var scenario *chapterSession
 	if req.GetSystem() == systemScenario {
-		session, err := loadChapter(ctx, game.DB.Queries, client.CommanderID)
+		var err error
+		scenario, err = loadChapter(ctx, game.DB.Queries, client.CommanderID)
 		if err != nil {
 			return err
 		}
-		if session == nil || session.battleCell(req.GetData()) == nil {
+		if scenario == nil {
 			return client.Send(&protobuf.SC_40002{Result: result(errRefused)})
+		}
+		group := scenario.groupForShips(req.GetShipIdList())
+		if scenario.cellForGroup(group, req.GetData()) == nil {
+			return client.Send(&protobuf.SC_40002{Result: result(errRefused)})
+		}
+	}
+	if req.GetSystem() == systemActBoss {
+		// a normal stage of a running boss battle (activityboss52.go)
+		err := game.checkActBossBegin(ctx, client.CommanderID, req.GetData(), time.Now())
+		if refused(err) {
+			return client.Send(&protobuf.SC_40002{Result: result(err)})
+		}
+		if err != nil {
+			return err
+		}
+	}
+	if req.GetSystem() == systemBossSingle {
+		// a stage of a running single boss page (activitybosssingle.go)
+		err := game.checkBossSingleBegin(ctx, client.CommanderID, req, time.Now())
+		if refused(err) {
+			return client.Send(&protobuf.SC_40002{Result: result(err)})
+		}
+		if err != nil {
+			return err
 		}
 	}
 	if req.GetSystem() == systemRoutine || req.GetSystem() == systemSubRoutine {
@@ -105,10 +143,20 @@ func (game *Game) handleBeginStage(client *connection.Client, req *protobuf.CS_4
 			if err := tx.beginCampaignBattle(req, byID); err != nil {
 				return err
 			}
+			// Campaign entry oil is separate from per-battle oil. For the
+			// existing paid campaign templates, the client consumes the
+			// surface fleet's start cost after CS_40002 succeeds.
+			if scenario.template.oil > 0 {
+				if err := tx.SpendResource(ResourceOil, battleStartOil(byID)); err != nil {
+					return err
+				}
+			}
 		}
 		// a daily challenge costs its start oil now (BattleGateRoutine /
 		// BattleGateSubRoutine.Entrance), its end oil on a win (finishDaily)
-		if req.GetSystem() == systemRoutine || req.GetSystem() == systemSubRoutine {
+		// so does a boss battle's stage (BattleGateActBoss.Entrance, finishActBoss)
+		// and a single boss stage (BattleGateBossSingle.Entrance, finishBossSingle)
+		if req.GetSystem() == systemRoutine || req.GetSystem() == systemSubRoutine || req.GetSystem() == systemActBoss || req.GetSystem() == systemBossSingle {
 			if err := tx.SpendResource(ResourceOil, battleStartOil(byID)); err != nil {
 				return err
 			}
@@ -136,7 +184,11 @@ func (game *Game) handleBeginStage(client *connection.Client, req *protobuf.CS_4
 
 // battleCell is the cell the active fleet fights on, if it holds expedition id.
 func (session *chapterSession) battleCell(id uint32) *protobuf.CHAPTERCELLINFO_P13 {
-	group := session.activeGroup()
+	return session.cellForGroup(session.activeGroup(), id)
+}
+
+// cellForGroup checks the enemy directly beneath the selected fleet.
+func (session *chapterSession) cellForGroup(group *protobuf.GROUPINCHAPTER_P13, id uint32) *protobuf.CHAPTERCELLINFO_P13 {
 	if group == nil {
 		return nil
 	}
@@ -157,6 +209,15 @@ func (session *chapterSession) battleCell(id uint32) *protobuf.CHAPTERCELLINFO_P
 // ships come in SC_12042 right after, then the mailbox counts (SC_30001).
 func (game *Game) handleFinishStage(client *connection.Client, req *protobuf.CS_40003) error {
 	ctx := context.Background()
+	if req.GetSystem() == systemBossRush {
+		return game.finishBossRush(client, req)
+	}
+	if req.GetSystem() == systemBossSingleVariable {
+		return game.finishClue(client, req)
+	}
+	if req.GetSystem() == systemBossRushEX {
+		return game.finishBossRush(client, req)
+	}
 	if req.GetSystem() == systemDuel {
 		return game.finishDuel(client, req)
 	}
@@ -178,140 +239,186 @@ func (game *Game) handleFinishStage(client *connection.Client, req *protobuf.CS_
 	if req.GetSystem() == systemRoutine || req.GetSystem() == systemSubRoutine {
 		return game.finishDaily(client, req)
 	}
+	if req.GetSystem() == systemActBoss {
+		return game.finishActBoss(client, req)
+	}
+	if req.GetSystem() == systemBossSingle {
+		return game.finishBossSingle(client, req)
+	}
 	if req.GetSystem() != systemScenario {
 		return client.Send(&protobuf.SC_40004{Result: result(nil)})
 	}
-	session, err := loadChapter(ctx, game.DB.Queries, client.CommanderID)
-	if err != nil {
-		return err
-	}
-	var cell *protobuf.CHAPTERCELLINFO_P13
-	if session != nil {
-		cell = session.battleCell(req.GetData())
-	}
-	expedition, known := expeditionTemplates[req.GetData()]
-	if cell == nil || !known {
-		return client.Send(&protobuf.SC_40004{Result: result(errRefused)})
-	}
-	if err := validateCampaignFinish(ctx, game.DB.Queries, client.CommanderID, session, req); err != nil {
-		if refused(err) {
-			return client.Send(&protobuf.SC_40004{Result: result(err)})
-		}
-		return err
-	}
-	group := session.activeGroup()
-	score := min(req.GetScore(), scoreS)
-	win := score > scoreC
-	if _, known := battleExp.ship[score]; !known {
-		logger.WithFields("Battle", logger.FieldValue("score", score)).Warn("no ship exp rate for this score, ships get no exp")
-	}
-
-	statShips := make([]uint32, len(req.GetStatistics()))
-	for i, stat := range req.GetStatistics() {
-		statShips[i] = stat.GetShipId()
-	}
-	byID, err := shipsByID(ctx, game.DB.Queries, client.CommanderID, statShips)
-	if err != nil {
-		return err
-	}
-	// Fetch the whole deployed submarine group, including its flagship, to
-	// validate its hunting range even if only another sub appears in stats.
-	var deployedIDs []uint32
-	for _, sub := range session.info.SubmarineGroupList {
-		for _, ship := range sub.ShipList {
-			deployedIDs = append(deployedIDs, ship.GetId())
-		}
-	}
-	deployed, err := shipsByID(ctx, game.DB.Queries, client.CommanderID, deployedIDs)
-	if err != nil {
-		return err
-	}
-	for id, ship := range deployed {
-		byID[id] = ship
-	}
-	bonuses,err:=chapterSubmarineEquipment(ctx,game.DB.Queries,client.CommanderID,deployed)
-	if err!=nil{return err}
-	subGroups, subShips, err := session.scenarioStatGroups(req.GetStatistics(), byID,bonuses)
-	if refused(err) {
-		return client.Send(&protobuf.SC_40004{Result: result(err)})
-	}
-	if err != nil {
-		return err
-	}
-	commander, err := game.DB.GetCommander(ctx, client.CommanderID)
-	if err != nil {
-		return err
-	}
-
 	reply := &protobuf.SC_40004{Result: result(nil)}
-	var events []TaskEvent
-	if win {
-		events = append(events, TaskEvent{SubType: TaskSubWin, Count: 1})
-		if score >= scoreA {
-			events = append(events, TaskEvent{SubType: TaskSubWinA, Count: 1})
+	// capture: task progress and archive updates (SC_17002) before the
+	// result, the new ships (SC_12042) after it
+	err := game.tx(ctx, client, func(tx *Tx) error {
+		queries := tx.Queries
+		begun, err := queries.CampaignBattleBeginning(ctx, client.CommanderID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return errRefused
 		}
-		if score >= scoreS {
-			events = append(events, TaskEvent{SubType: TaskSubWinS, Count: 1})
+		if err != nil {
+			return err
 		}
-		if expedition.isBoss() {
-			events = append(events, TaskEvent{SubType: TaskSubDefeatBoss, Count: 1})
+		var ids []uint32
+		if err := json.Unmarshal(begun.ShipIDs, &ids); err != nil {
+			return errRefused
 		}
-		if kills := uint32(len(req.GetKillIdList())); kills > 0 {
-			events = append(events, TaskEvent{SubType: TaskSubDefeatEnemy, Count: kills})
+		session, err := loadChapter(ctx, queries, client.CommanderID)
+		if err != nil {
+			return err
 		}
-	}
-	mvp := battleMVP(req.GetStatistics(), byID)
-	reply.Mvp = proto.Uint32(mvp)
-	flagship := uint32(0)
-	if len(group.ShipList) > 0 {
-		flagship = group.ShipList[0].GetId()
-	}
-	for _, stat := range req.GetStatistics() {
-		for _, deployed := range append([]*protobuf.GROUPINCHAPTER_P13{group}, subGroups...) {
-			for _, inChapter := range deployed.ShipList {
-				if _, ok := byID[stat.GetShipId()]; ok && inChapter.GetId() == stat.GetShipId() {
-					inChapter.HpRant = proto.Uint32(min(stat.GetHpRest(), fullHP))
+		if session == nil {
+			return errRefused
+		}
+		group := session.groupForShips(ids)
+		if err := validateCampaignFinish(session, group, begun, ids, req); err != nil {
+			return err
+		}
+		cell := session.cellForGroup(group, req.GetData())
+		expedition, known := expeditionTemplates[req.GetData()]
+		if cell == nil || !known {
+			return errRefused
+		}
+		score := min(req.GetScore(), scoreS)
+		win := score > scoreC
+		if _, known := battleExp.ship[score]; !known {
+			logger.WithFields("Battle", logger.FieldValue("score", score)).Warn("no ship exp rate for this score, ships get no exp")
+		}
+
+		statShips := make([]uint32, len(req.GetStatistics()))
+		for i, stat := range req.GetStatistics() {
+			statShips[i] = stat.GetShipId()
+		}
+		byID, err := shipsByID(ctx, queries, client.CommanderID, append(statShips, ids...))
+		if err != nil {
+			return err
+		}
+		// Fetch the whole deployed submarine group, including its flagship, to
+		// validate its hunting range even if only another sub appears in stats.
+		var deployedIDs []uint32
+		for _, sub := range session.info.SubmarineGroupList {
+			for _, ship := range sub.ShipList {
+				deployedIDs = append(deployedIDs, ship.GetId())
+			}
+		}
+		deployed, err := shipsByID(ctx, queries, client.CommanderID, deployedIDs)
+		if err != nil {
+			return err
+		}
+		for id, ship := range deployed {
+			byID[id] = ship
+		}
+		bonuses, err := chapterSubmarineEquipment(ctx, queries, client.CommanderID, deployed)
+		if err != nil {
+			return err
+		}
+		subGroups, subShips, err := session.scenarioStatGroups(group, req.GetStatistics(), byID, bonuses)
+		if err != nil {
+			return err
+		}
+		surfaceShips := make(map[uint32]db.Ship)
+		for _, id := range statShips {
+			if ship := byID[id]; shipTeam(ship) != teamSubmarine {
+				surfaceShips[id] = ship
+			}
+		}
+		commander, err := queries.GetCommander(ctx, client.CommanderID)
+		if err != nil {
+			return err
+		}
+
+		var events []TaskEvent
+		var bossShips []TaskEvent
+		if win {
+			events = append(events, TaskEvent{SubType: TaskSubWin, Count: 1})
+			// Count one win per matching task, even for two forms of a ship
+			// or two eligible groups. Only the validated participants count.
+			groups := make([]uint32, len(statShips))
+			for i, id := range statShips {
+				groups[i] = shipGroup(byID[id].TemplateID)
+			}
+			events = append(events, TaskEvent{SubType: TaskSubShipWin, ShipGroups: groups, Count: 1})
+			if score >= scoreA {
+				events = append(events, TaskEvent{SubType: TaskSubWinA, Count: 1})
+			}
+			if score >= scoreS {
+				events = append(events, TaskEvent{SubType: TaskSubWinS, Count: 1})
+			}
+			if expedition.isBoss() {
+				// task_data_template sub_type 21 names the chapter whose boss is
+				// defeated in target_id (a list of chapter ids, or 0 for any): an
+				// event with no Target only counts for the "any" ones
+				events = append(events, TaskEvent{SubType: TaskSubDefeatBoss, Target: session.template.id, Count: 1})
+				// "defeat the boss with ship X": the ships of the fleet that won it
+				// (taskshipboss.go), the boss being the cell's expedition
+				bossShips = shipBossEvents(req.GetData(), req.GetStatistics(), byID)
+				events = append(events, bossShips...)
+			}
+			if kills := uint32(len(req.GetKillIdList())); kills > 0 {
+				events = append(events, TaskEvent{SubType: TaskSubDefeatEnemy, Count: kills})
+			}
+		}
+		mvp := battleMVP(req.GetStatistics(), byID)
+		reply.Mvp = proto.Uint32(mvp)
+		flagship := uint32(0)
+		if len(group.ShipList) > 0 {
+			flagship = group.ShipList[0].GetId()
+		}
+		for _, stat := range req.GetStatistics() {
+			for _, deployed := range append([]*protobuf.GROUPINCHAPTER_P13{group}, subGroups...) {
+				for _, inChapter := range deployed.ShipList {
+					if _, ok := byID[stat.GetShipId()]; ok && inChapter.GetId() == stat.GetShipId() {
+						inChapter.HpRant = proto.Uint32(min(stat.GetHpRest(), fullHP))
+					}
 				}
 			}
 		}
-	}
-	ships := settleBattleShips(req.GetStatistics(), byID, func(ship db.Ship) uint32 {
-		return shipBattleExp(expedition, scenarioExpRate, score, ship, ship.ID == flagship, ship.ID == mvp)
-	}, win, flagship, mvp)
-	events = append(events, ships.events...)
-	reply.ShipExpList = ships.exps
-	updated, proficiency, techLevel := ships.updated, ships.proficiency, ships.techLevel
-	group.Bullet = proto.Uint32(group.GetBullet() - min(group.GetBullet(), 1))
-	reply.PlayerExp = proto.Uint32(playerBattleExp(expedition, score, uint32(len(updated)), commander.Level))
+		ships := settleBattleShips(req.GetStatistics(), byID, func(ship db.Ship) uint32 {
+			return shipBattleExp(expedition, scenarioExpRate, score, ship, ship.ID == flagship, ship.ID == mvp)
+		}, win, flagship, mvp)
+		events = append(events, ships.events...)
+		reply.ShipExpList = ships.exps
+		updated, proficiency, techLevel := ships.updated, ships.proficiency, ships.techLevel
+		group.Bullet = proto.Uint32(group.GetBullet() - min(group.GetBullet(), 1))
+		reply.PlayerExp = proto.Uint32(playerBattleExp(expedition, score, uint32(len(updated)), commander.Level))
 
-	if win {
-		if cell.GetItemType() == attachAmbush {
-			setCell(cell, attachNone, 0, 0)
+		if win {
+			if cell.GetItemType() == attachAmbush {
+				setCell(cell, attachNone, 0, 0)
+			} else {
+				cell.ItemFlag = proto.Uint32(cellFlagDisabled)
+			}
+			group.KillCount = proto.Uint32(group.GetKillCount() + 1)
+			session.info.KillCount = proto.Uint32(session.info.GetKillCount() + 1)
+			session.info.ContinuousKillCount = proto.Uint32(session.info.GetContinuousKillCount() + 1)
+			reply.DropInfo = scenarioDrops(session.template, expedition)
 		} else {
-			cell.ItemFlag = proto.Uint32(cellFlagDisabled)
+			session.info.ContinuousKillCount = proto.Uint32(0)
 		}
-		group.KillCount = proto.Uint32(group.GetKillCount() + 1)
-		session.info.KillCount = proto.Uint32(session.info.GetKillCount() + 1)
-		session.info.ContinuousKillCount = proto.Uint32(session.info.GetContinuousKillCount() + 1)
-		reply.DropInfo = scenarioDrops(session.template, expedition)
-	} else {
-		session.info.ContinuousKillCount = proto.Uint32(0)
-	}
 
-	// capture: task progress and archive updates (SC_17002) before the
-	// result, the new ships (SC_12042) after it
-	err = game.tx(ctx, client, func(tx *Tx) error {
-		queries := tx.Queries
-		if err := validateCampaignFinish(ctx, queries, client.CommanderID, session, req); err != nil {
-			return err
-		}
 		if err := queries.DeleteCampaignBattleBeginning(ctx, client.CommanderID); err != nil {
 			return err
 		}
+		endOil := uint32(0)
 		if win && len(subShips) > 0 {
-			if err := tx.SpendResource(ResourceOil, battleEndOil(subShips)); err != nil {
-				return err
+			endOil += session.limitBattleEndOil(2, 0, battleEndOil(subShips))
+		}
+		if win && session.template.oil > 0 && len(surfaceShips) > 0 {
+			limitIndex := 0
+			if expedition.isBoss() {
+				limitIndex = 1
 			}
+			startedShips := make(map[uint32]db.Ship, len(ids))
+			for _, id := range ids {
+				if ship, owned := byID[id]; owned {
+					startedShips[id] = ship
+				}
+			}
+			endOil += session.limitBattleEndOil(limitIndex, battleStartOil(startedShips), battleEndOil(surfaceShips))
+		}
+		if err := tx.SpendResource(ResourceOil, endOil); err != nil {
+			return err
 		}
 		for _, sub := range subGroups {
 			sub.Bullet = proto.Uint32(sub.GetBullet() - 1)
@@ -324,6 +431,14 @@ func (game *Game) handleFinishStage(client *connection.Client, req *protobuf.CS_
 			tx.event(TaskEvent{SubType: 142, Count: 1})
 		}
 		tx.event(events...)
+		if err := tx.recordAvatarFrameBoss(session.template.id, bossShips); err != nil {
+			return err
+		}
+		if win {
+			if err := tx.recordPTBattle(uint32(len(req.GetKillIdList()))); err != nil {
+				return err
+			}
+		}
 		if techLevel {
 			tx.techPointsChanged()
 		}
@@ -339,6 +454,18 @@ func (game *Game) handleFinishStage(client *connection.Client, req *protobuf.CS_
 			}
 			if expedition.isBoss() {
 				progress.KillBossCount++
+				if progress.KillBossCount == 1 {
+					reply.DropInfo = addChapterClearDrops(reply.DropInfo, session.template.id)
+				}
+				if reply.DropInfo, err = tx.loveLetterBattleDrops(reply.DropInfo, session.template.id, updated, time.Now()); err != nil {
+					return err
+				}
+				if reply.DropInfo, err = tx.puzzleConnectDrops(reply.DropInfo, session.template.id, time.Now()); err != nil {
+					return err
+				}
+				if reply.DropInfo, err = tx.fireworkDrops(reply.DropInfo, session.template.id, time.Now()); err != nil {
+					return err
+				}
 			} else {
 				progress.KillEnemyCount++
 			}
@@ -381,6 +508,17 @@ func (game *Game) handleFinishStage(client *connection.Client, req *protobuf.CS_
 		return err
 	}
 	return client.Send(reply)
+}
+
+// limitBattleEndOil applies ChapterLevelData:getFleetCost's loop cap after
+// subtracting what was spent at the start of the battle.
+func (session *chapterSession) limitBattleEndOil(index int, start, end uint32) uint32 {
+	limits := session.template.oilLimits
+	if session.info.GetLoopFlag() != 1 || index >= len(limits) || limits[index] == nil || *limits[index] < 0 {
+		return end
+	}
+	remaining := max(*limits[index]-int64(start), 0)
+	return uint32(min(remaining, int64(end)))
 }
 
 // feedsClass tells whether a ship's battle exp, once added (addShipExp),

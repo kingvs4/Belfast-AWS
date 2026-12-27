@@ -81,7 +81,7 @@ func collectionCount(ctx context.Context, queries *db.Queries, commanderID uint3
 // handleRankPage answers a page of a leaderboard (GetPowerRankCommand):
 // empty for the ones the server can't rank (rankPoints).
 func (game *Game) handleRankPage(client *connection.Client, req *protobuf.CS_18201) error {
-	list, _, err := game.rankPoints(context.Background(), req.GetType())
+	list, _, err := game.rankPointsFor(context.Background(), req.GetType(), req.GetActId())
 	if err != nil {
 		return err
 	}
@@ -97,7 +97,7 @@ func (game *Game) handleRankPage(client *connection.Client, req *protobuf.CS_182
 // (GetPowerRankCommand): rank 0 (unranked) on the ones the server can't
 // rank, where the client shows its own power or event points anyway.
 func (game *Game) handleRankSelf(client *connection.Client, req *protobuf.CS_18203) error {
-	list, ranked, err := game.rankPoints(context.Background(), req.GetType())
+	list, ranked, err := game.rankPointsFor(context.Background(), req.GetType(), req.GetActId())
 	if err != nil {
 		return err
 	}

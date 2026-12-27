@@ -512,6 +512,10 @@ func miniGameSpecialOp(tx *Tx, config miniGameConfig, open bool, args []uint32, 
 			if err != nil {
 				return nil, err
 			}
+			// 补丁 90: the client adds this wish to the shrine page's data2 (activityshrine.go)
+			if err := tx.recordShrineWish(now); err != nil {
+				return nil, err
+			}
 		default:
 			return nil, errRefused
 		}

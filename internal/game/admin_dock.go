@@ -1972,7 +1972,7 @@ var bossRushSeriesFleets = sync.OnceValues(func() (map[bool]map[uint32]int, erro
 // SUBMARINE_FLEET_ID or MEGA_SUBMARINE_FLEET_OFFSET, the others
 // Fleet.isSubmarineFleet's.
 func activityFleetSubmarine(activityID, fleetID uint32) bool {
-	config := activityConfigs[activityID]
+	config := activitySnapshot().configs[activityID]
 	switch config.Type {
 	case activityTypeBossRush, activityTypeBossRushDalCollab:
 		counts, err := bossRushSeriesFleets()
@@ -2102,7 +2102,7 @@ func (game *Game) SetEliteTeam(ctx context.Context, commanderID, formation uint3
 // group; cats owned, in no other fleet of the activity, not of the same
 // group.
 func (game *Game) SetActivityFleet(ctx context.Context, commanderID, activityID, fleetID uint32, shipIDs, cats []uint32) (bool, error) {
-	if _, ok := activityConfigs[activityID]; !ok {
+	if _, ok := activitySnapshot().configs[activityID]; !ok {
 		return false, adminMissing("no activity %d", activityID)
 	}
 	if fleetID == 0 {

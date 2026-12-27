@@ -286,9 +286,10 @@ func loadAuctionData() error {
 // stops (zero: never), 0 when none runs.
 func auctionActivity(ctx context.Context, queries *db.Queries, commanderID uint32, now time.Time) (uint32, time.Time, error) {
 	var own map[uint32]uint32
-	ids := slices.Sorted(maps.Keys(activityConfigs))
+	configs := activitySnapshot().configs
+	ids := slices.Sorted(maps.Keys(configs))
 	for _, id := range ids {
-		config := activityConfigs[id]
+		config := configs[id]
 		if config.Type != activityTypeAuctionGame {
 			continue
 		}

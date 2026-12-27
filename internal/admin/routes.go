@@ -20,6 +20,7 @@ func (server *Server) registerAreas(api apiFunc) {
 	server.registerShops(api)
 	server.registerArchives(api)
 	server.registerActivities(api)
+	server.registerGM(api)
 	server.registerModeration(api)
 	server.registerContent(api)
 	server.registerServer(api)

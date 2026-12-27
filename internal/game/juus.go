@@ -81,14 +81,15 @@ type juusTopicConfig struct {
 	ShipGroup uint32 `json:"ship_group"`
 }
 
-// activity_ins_chat_language row: a chat line; type 4 is a red packet whose
-// param is an activity_ins_redpackage id (a number or a string)
+// activity_ins_chat_language row: a chat line with a type-specific param.
 type juusWordConfig struct {
 	Type  uint32          `json:"type"`
 	Param json.RawMessage `json:"param"`
 }
 
-const juusWordRedPacket = 4
+// Activity chat words use type 3 for red packets (param is the packet ID)
+// and type 4 for emojis. ChatConst.Channel uses 3 and 4 for public and friends.
+const juusWordRedPacket = 3
 
 // activity_ins_redpackage row: content is the drop
 type juusRedPacketConfig struct {
@@ -487,6 +488,14 @@ func (game *Game) handleJuusActivateTopics(client *connection.Client, req *proto
 // option); opening a red packet line gives its activity_ins_redpackage
 // content.
 func (game *Game) handleJuusChatReply(client *connection.Client, req *protobuf.CS_11712) error {
+	reply, err := game.juusChatReply(client, req)
+	if err != nil {
+		return err
+	}
+	return client.Send(reply)
+}
+
+func (game *Game) juusChatReply(client *connection.Client, req *protobuf.CS_11712) (*protobuf.SC_11713, error) {
 	ctx := context.Background()
 	now := uint32(time.Now().Unix())
 	reply := &protobuf.SC_11713{Result: result(nil), OpTime: proto.Uint32(now)}
@@ -499,20 +508,33 @@ func (game *Game) handleJuusChatReply(client *connection.Client, req *protobuf.C
 			reply.Result = result(errRefused)
 			return nil
 		}
+		drop, redPacket := juusRedPackets[req.GetChatId()]
+		if redPacket {
+			// The saved reply marks the packet as opened. Check before the
+			// upsert, in the same transaction as recording and granting it.
+			replies, err := tx.ListJuusReplies(ctx, client.CommanderID)
+			if err != nil {
+				return err
+			}
+			if slices.ContainsFunc(replies, func(saved db.ListJuusRepliesRow) bool {
+				return saved.TopicID == req.GetChatGroupId() && saved.ChatID == req.GetChatId()
+			}) {
+				return nil
+			}
+		}
 		if err := tx.AddJuusReply(ctx, db.AddJuusReplyParams{CommanderID: client.CommanderID, TopicID: req.GetChatGroupId(), ChatID: req.GetChatId(), Value: req.GetValue()}); err != nil {
 			return err
 		}
-		drop, ok := juusRedPackets[req.GetChatId()]
-		if !ok {
+		if !redPacket {
 			return nil
 		}
 		reply.DropList = configDrops([][]uint32{drop})
 		return tx.grantDrops(reply.DropList)
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return client.Send(reply)
+	return reply, nil
 }
 
 // handleJuusTopicsRead marks chat topics read (InstagramChatCommand

@@ -180,6 +180,11 @@ func commissionInfos(ctx context.Context, queries *db.Queries, commanderID uint3
 	}
 	list := make([]*protobuf.COLLECTIONINFO, 0, len(rows))
 	for _, row := range rows {
+		// 补丁 87: an activity commission (type 0) is in its activity's
+		// collection_list (activitycollectionevent.go), not here
+		if config, ok := commissionConfigs[row.CollectionID]; ok && config.Type == commissionTypeActivity {
+			continue
+		}
 		list = append(list, commissionInfo(row, byCommission[row.CollectionID]))
 	}
 	return list, nil
@@ -374,7 +379,8 @@ func (game *Game) handleStartCommission(client *connection.Client, req *protobuf
 		}
 		running := uint32(0)
 		for _, other := range rows {
-			if other.FinishTime != 0 {
+			// 补丁 87: an activity commission takes no team (EventProxy:countBusyFleetNums)
+			if other.FinishTime != 0 && commissionConfigs[other.CollectionID].Type != commissionTypeActivity {
 				running++
 			}
 		}
@@ -449,7 +455,7 @@ func (game *Game) handleFinishCommission(client *connection.Client, req *protobu
 	err := game.tx(context.Background(), client, func(tx *Tx) error {
 		now := time.Now()
 		config, ok := commissionConfigs[req.GetId()]
-		if !ok {
+		if !ok || config.Type == commissionTypeActivity { // 补丁 87: finished through CS_11202 cmd 2
 			return errRefused
 		}
 		row, err := tx.GetCommission(tx.ctx, db.GetCommissionParams{CommanderID: tx.commanderID, CollectionID: req.GetId()})
@@ -540,6 +546,9 @@ func (game *Game) handleFinishCommission(client *connection.Client, req *protobu
 func (game *Game) handleGiveUpCommission(client *connection.Client, req *protobuf.CS_13007) error {
 	err := game.tx(context.Background(), client, func(tx *Tx) error {
 		now := uint32(time.Now().Unix())
+		if config, ok := commissionConfigs[req.GetId()]; ok && config.Type == commissionTypeActivity {
+			return errRefused // 补丁 87: given up through CS_11202 cmd 3
+		}
 		row, err := tx.GetCommission(tx.ctx, db.GetCommissionParams{CommanderID: tx.commanderID, CollectionID: req.GetId()})
 		if errors.Is(err, sql.ErrNoRows) {
 			return errRefused

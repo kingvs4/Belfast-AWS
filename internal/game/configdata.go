@@ -14,6 +14,7 @@ func loadGameData() error {
 		loadEquipSkinData,
 		loadChapterData,
 		loadChapterAutoData,
+		loadChapterClearDrops,
 		loadExperienceData,
 		loadSignInData,
 		loadTaskData,
@@ -64,12 +65,15 @@ func loadGameData() error {
 		loadBlueprintData,
 		loadRemasterData,
 		loadPermanentData,
+		loadBlueprintCatchups,
+		loadBossRushData,
 		loadRerunData,
 		loadRefluxData,
 		loadColoringData,
 		loadNewServerShopData,
 		loadAppreciationData,
 		loadAttireData,
+		loadEmojiData, // 补丁 145
 		loadVoteData,
 		gamedata.Load("survey_data_template", &surveys),
 		loadExchangeCodes,
@@ -83,5 +87,28 @@ func loadGameData() error {
 		loadAuctionData,
 		loadPlayRoomData,
 		loadApartmentInsData,
+		loadHelenaData,
+		loadRandomDailyData,
+		loadActivityBuildData,
+		loadActivityBuildUps,
+		loadPuzzleData,
+		loadPuzzleConnectData,
+		loadLotteryData,
+		loadSingleEventData,
+		loadMonopolyData,
+		loadPrayData,
+		loadManualSignData,
+		loadSkinBoxData,
+		loadCouponData,
+		loadNinjaTrainData,
+		loadStrongholdData,
+		loadClueData,
+		loadBossSingleData,
+		loadActivityAwardData,
+		loadActivityPTData,
+		loadReversePacmanData, // 补丁 93
+		loadHolidayVillaData,  // 补丁 94
+		loadTownData,          // 补丁 97
+		loadTown2Data,         // 补丁 98
 	)
 }

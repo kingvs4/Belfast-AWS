@@ -186,6 +186,9 @@ func (game *Game) finishWorld(client *connection.Client, req *protobuf.CS_40003)
 				sub.KillCount++
 			}
 			happened.Kills = append(happened.Kills, enemy.ID)
+			if err := tx.recordPTBattle(uint32(len(req.GetKillIdList()))); err != nil {
+				return err
+			}
 		} else {
 			failed := max(worldExpeditions[enemy.ID].FailedMorale, 1)
 			fleet.Damage = min(fleet.Damage+failed, worldOpSettings.damageLevel)

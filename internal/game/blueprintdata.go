@@ -262,16 +262,16 @@ func pursueDiscount(table [][]uint32, n uint32) uint32 {
 // pursueCost is TechnologyProxy:calcPursuingCost: what count catch-up
 // blueprints cost after the pursued ones bought today, the discounted ones
 // first, the rest at full price.
-func (config blueprintConfig) pursueCost(pursued, count uint32) uint32 {
+func (config blueprintConfig) pursueCost(pursued, count uint32) uint64 {
 	table := blueprintDiscountSSR
 	if config.ur() {
 		table = blueprintDiscountUR
 	}
-	var cost uint32
+	var cost uint64
 	last := table[len(table)-1][0]
 	for n := pursued + 1; n < last && count > 0; n++ {
-		cost += config.Price * pursueDiscount(table, n) / 100
+		cost += uint64(config.Price) * uint64(pursueDiscount(table, n)) / 100
 		count--
 	}
-	return cost + count*config.Price
+	return cost + uint64(count)*uint64(config.Price)
 }

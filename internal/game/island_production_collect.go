@@ -62,10 +62,14 @@ func refreshNodes(collect *protobuf.PB_ISLAND_BUILD_COLLECT, now uint32) {
 // nodeReady tells whether a normal node can be taken now
 // (IslandCollectSlotNew.GetCanCollectTimeStamps): the first
 // len(queue) - get_num of the queue are.
-func nodeReady(collect *protobuf.PB_ISLAND_BUILD_COLLECT, id uint32) bool {
+func nodeReady(collect *protobuf.PB_ISLAND_BUILD_COLLECT, id, now uint32) bool {
 	queue := nodeQueue(collect)
 	index := slices.Index(queue, id)
-	return index >= 0 && uint32(index) < uint32(len(queue))-min(collect.GetGetNum(), uint32(len(queue)))
+	taken := collect.GetGetNum()
+	if collect.GetRefreshTime() <= now {
+		taken = 0
+	}
+	return index >= 0 && uint32(index) < uint32(len(queue))-min(taken, uint32(len(queue)))
 }
 
 // takeNodes counts taken nodes: the first taken after the nodes are back
@@ -152,9 +156,14 @@ func (game *Game) handleIslandSlotCollect(client *connection.Client, req *protob
 			return nil
 		}
 		collect := build.BuildCollect
-		refreshNodes(collect, now)
+		formulaID := nodeFormula(slotID)
+		if !state.formulaUnlocked(formulaID) {
+			reply.Result = result(errRefused)
+			return nil
+		}
 		switch {
-		case req.GetType() == nodeNormal && !productionTaskNodes[slotID] && nodeReady(collect, slotID):
+		case req.GetType() == nodeNormal && !productionTaskNodes[slotID] && nodeReady(collect, slotID, now):
+			refreshNodes(collect, now)
 			state.takeNodes(place, collect, 1, now)
 			list := slices.DeleteFunc(collect.CollectList, func(id uint32) bool { return id == slotID })
 			collect.CollectList = append(list, slotID)
@@ -164,7 +173,6 @@ func (game *Game) handleIslandSlotCollect(client *connection.Client, req *protob
 			reply.Result = result(errRefused)
 			return nil
 		}
-		formulaID := nodeFormula(slotID)
 		drops := productionItemDrops(handProduct(formulaID), 1, 0)
 		if err := tx.grantDrops(drops); err != nil {
 			return err
@@ -412,14 +420,19 @@ func (game *Game) handleIslandAutoCollect(client *connection.Client, req *protob
 				if build == nil || build.BuildCollect == nil {
 					continue
 				}
-				refreshNodes(build.BuildCollect, now)
 				for _, id := range build.BuildCollect.GetCollectList() {
-					if !productionTaskNodes[id] && nodeReady(build.BuildCollect, id) && slices.Contains(productionDefaultNodes[place], id) {
-						cost := productionAutoCosts[place]
-						coin, energy, exp = coin+cost.coin, energy+cost.energy, exp+cost.exp
-						nodes = append(nodes, nodeTake{place, nodeFormula(id)})
-						drops = append(drops, productionItemDrops(handProduct(nodeFormula(id)), 1, 0)...)
+					if productionTaskNodes[id] || !nodeReady(build.BuildCollect, id, now) || !slices.Contains(productionDefaultNodes[place], id) {
+						continue
 					}
+					formulaID := nodeFormula(id)
+					if !state.formulaUnlocked(formulaID) {
+						reply.Result = result(errRefused)
+						return nil
+					}
+					cost := productionAutoCosts[place]
+					coin, energy, exp = coin+cost.coin, energy+cost.energy, exp+cost.exp
+					nodes = append(nodes, nodeTake{place, formulaID})
+					drops = append(drops, productionItemDrops(handProduct(formulaID), 1, 0)...)
 				}
 			}
 		}
@@ -484,6 +497,7 @@ func (game *Game) handleIslandAutoCollect(client *connection.Client, req *protob
 				continue
 			}
 			build := state.building(place)
+			refreshNodes(build.BuildCollect, now)
 			state.takeNodes(place, build.BuildCollect, uint32(len(nodeQueue(build.BuildCollect))), now)
 			reply.BuildRefresh = append(reply.BuildRefresh, &protobuf.PB_BUILD_REFRESH{
 				BuildId: proto.Uint32(place), RefreshTime: proto.Uint32(build.BuildCollect.GetRefreshTime()),

@@ -153,6 +153,11 @@ func mailStorable(kind, id uint32) bool {
 	case dropTypeIslandDress:
 		_, ok := islandDresses[id]
 		return ok
+	case dropTypeSpWeapon:
+		// 特殊兵装（augment module）：模板在 spweapon_data_statistics，
+		// 领取时按 addSpWeapons 生成属性，跟后台发奖的路一样。
+		_, ok := spweapons[id]
+		return ok
 	}
 	return storableDrop(kind, id)
 }

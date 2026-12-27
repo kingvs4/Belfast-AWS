@@ -22,8 +22,11 @@ import (
 // Requests record them on their Tx when they happen.
 const (
 	TaskSubDefeatEnemy   = 11   // enemy ships sunk in a battle
+	TaskSubDefeatMonster = 14   // 击破魔物数量: enemy ships sunk in a won single boss stage, target: the stage (补丁 96)
+	TaskSubGuardianGot   = 419  // 解锁守护神数量: the lottery's guardians got (absolute; 补丁 96)
 	TaskSubDailyStage    = 26   // daily challenge battles won, target: stage id
 	TaskSubExercise      = 27   // exercises fought, target: exerciseTaskWin for a win
+	TaskSubShipWin       = 18   // campaign wins with a specified ship group
 	TaskSubWin           = 20   // battles won
 	TaskSubDefeatBoss    = 21   // boss fleets defeated
 	TaskSubWinA          = 23   // battles won with A rank or better
@@ -35,6 +38,7 @@ const (
 	TaskSubCraftGear     = 42   // gear crafted
 	TaskSubOpenTechBox   = 50   // successful equipment box opens, not synthesis
 	TaskSubAcademyLevel  = 85   // canteen / merchant level (absolute)
+	TaskSubBossRushEXWin = 108  // boss rush E.X battles won, target: the battle's number in the round (补丁 91)
 	TaskSubResearch      = 110  // Research Academy projects claimed
 	TaskSubHandbookPhase = 114  // commander manual tasks claimed, target: page id
 	TaskSubUseItem       = 120  // items used, target: item id
@@ -59,6 +63,7 @@ var taskAbsoluteSubTypes = map[uint32]bool{
 	TaskSubAcademyLevel: true,
 	TaskSubLevel:        true,
 	TaskSubCruisePt:     true,
+	taskSubActivityPT:   true,
 	TaskSubStars:        true,
 	TaskSubTechPoints:   true,
 	212:                 true, // research ship development level, not the number of blueprints
@@ -68,6 +73,7 @@ var taskAbsoluteSubTypes = map[uint32]bool{
 	TaskSubAuctionLot:      true,
 	TaskSubAuctionLotTotal: true,
 	TaskSubAuctionGold:     true,
+	TaskSubGuardianGot:     true, // 补丁 96
 }
 
 // Sub types a newly accepted task starts from what the commander already did.
@@ -88,6 +94,10 @@ var taskInheritedSubTypes = map[uint32]bool{
 	TaskSubCityDPS:      true,
 	TaskSubCityWave:     true,
 	TaskSubAuctionGold:  true,
+	// not TaskSubGuardianGot: its tasks (19887 / 25187) are on activity task
+	// pages, which don't read this table; the page counts the lottery's own
+	// draws (guardianTaskProgress). Its counter also keeps the first run's
+	// (5264) guardians on the same pools, so it must not be inherited (补丁 96)
 }
 
 // item_virtual_data_statistics ids earned from tasks (drop type 8)
@@ -125,9 +135,14 @@ var normalTaskActivityTypes = map[uint32]bool{
 
 // TaskEvent is something that happened that tasks count.
 type TaskEvent struct {
-	SubType uint32 // task_data_template.sub_type, see TaskSub*
-	Target  uint32 // chapter id, item id...; 0 when the event has none
-	Count   uint32 // amount to add, or the new value for absolute sub types
+	SubType    uint32   // task_data_template.sub_type, see TaskSub*
+	Target     uint32   // chapter id, item id...; 0 when the event has none
+	Count      uint32   // amount to add, or the new value for absolute sub types
+	TargetType uint32   // commodity type for tasks with typed targets
+	TaskID     uint32   // when set, update only this active task and leave shared counters alone
+	Survived   bool     // TaskSubShipDefeatBoss: the ship (TargetType) had hp left at the end
+	ShipGroups []uint32 // participating groups for TaskSubShipWin
+	Strategies []uint32 // taskSubClueStage: the strategies the battle was fought with
 }
 
 // taskList is SC_20001, TaskProxy's tasks: the running ones, then the
@@ -151,6 +166,11 @@ func taskList(ctx context.Context, queries *db.Queries, commanderID uint32) (*pr
 		return nil, err
 	}
 	maps.Copy(kept, reflux)
+	poolKept, err := taskPoolKept(ctx, queries, commanderID, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	maps.Copy(kept, poolKept)
 	commander, err := queries.GetCommander(ctx, commanderID)
 	if err != nil {
 		return nil, err
@@ -166,6 +186,30 @@ func taskList(ctx context.Context, queries *db.Queries, commanderID uint32) (*pr
 	tasks = slices.DeleteFunc(tasks, func(task db.ListTasksRow) bool {
 		return isNewServerTask(task.TaskID) && !activeCelebration[task.TaskID]
 	})
+	// random daily tasks (A2): not today's, or of an activity that is not running
+	listed := make([]uint32, len(tasks))
+	for i, task := range tasks {
+		listed[i] = task.TaskID
+	}
+	stale, err := staleRandomDailyTasks(ctx, queries, commanderID, listed, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	if len(stale) > 0 {
+		tasks = slices.DeleteFunc(tasks, func(task db.ListTasksRow) bool { return stale[task.TaskID] })
+	}
+	// task pool tasks (type 86) of a pool that is not running (taskpool.go)
+	listed = listed[:0]
+	for _, task := range tasks {
+		listed = append(listed, task.TaskID)
+	}
+	stalePool, err := staleTaskPoolTasks(ctx, queries, commanderID, listed, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	if len(stalePool) > 0 {
+		tasks = slices.DeleteFunc(tasks, func(task db.ListTasksRow) bool { return stalePool[task.TaskID] })
+	}
 	msg := &protobuf.SC_20001{Info: make([]*protobuf.TASKINFO, len(tasks))}
 	for i, task := range tasks {
 		msg.Info[i] = &protobuf.TASKINFO{
@@ -210,6 +254,12 @@ func (game *Game) activityTasksList(ctx context.Context, queries *db.Queries, co
 		}
 		msg.Info = append(msg.Info, info)
 	}
+	// the avatar frames' own tasks (avatarframe.go)
+	frames, err := avatarFrameTaskInit(ctx, queries, commanderID, now)
+	if err != nil {
+		return nil, err
+	}
+	msg.Info = append(msg.Info, frames...)
 	return msg, nil
 }
 
@@ -371,16 +421,27 @@ func taskCounter(ctx context.Context, queries *db.Queries, commanderID, subType,
 	return value, err
 }
 
-// cruisePt is the commander's cruise pass points (virtual item 59599),
-// stored as their TaskSubCruisePt counter: the stored value, or the last
-// total tx recorded when it gave some already.
+// cruisePt is the current pass's virtual item 59599 total, including any
+// absolute event already recorded in this transaction.
 func (tx *Tx) cruisePt() (uint32, error) {
 	for _, event := range slices.Backward(tx.events) {
 		if event.SubType == TaskSubCruisePt {
 			return event.Count, nil
 		}
 	}
-	return taskCounter(tx.ctx, tx.Queries, tx.commanderID, TaskSubCruisePt, 0)
+	id := currentCruiseID(time.Now())
+	if id == 0 {
+		return 0, nil
+	}
+	config, ok := activitySnapshot().configs[id]
+	if !ok {
+		return 0, nil // reloaded without it between the two reads
+	}
+	state, err := activityState(tx.ctx, tx.Queries, tx.commanderID, config)
+	if err != nil {
+		return 0, err
+	}
+	return cruiseActivityPT(tx.ctx, tx.Queries, tx.commanderID, state)
 }
 
 // initialProgress is where a task accepted now starts, see
@@ -470,6 +531,28 @@ func (game *Game) acceptTasksPush(ctx context.Context, client *connection.Client
 	return client.Push(added)
 }
 
+func taskEventMatches(taskID uint32, rawTarget json.RawMessage, target taskTarget, event TaskEvent) bool {
+	if event.TaskID != 0 {
+		return event.TaskID == taskID
+	}
+	switch event.SubType {
+	case taskSubCurrentBeacon:
+		// A successful battle beginning counts as participation.
+		// The analysis-only task is updated at successful beacon activation.
+		return taskID != currentBeaconAnalysisTask && target.matches(event.Target)
+	case taskSubCoreShopPurchase:
+		return coreShopTargetMatches(rawTarget, target, event)
+	case TaskSubShipWin:
+		return slices.ContainsFunc(event.ShipGroups, target.matches)
+	case TaskSubShipDefeatBoss:
+		return target.matches(event.Target) && shipBossTaskMatches(taskID, event)
+	case taskSubClueStage:
+		return target.matches(event.Target) && clueStrategiesMatch(taskID, event.Strategies)
+	default:
+		return target.matches(event.Target)
+	}
+}
+
 // applyTaskEvents stores events (counters and task progress) and returns the
 // progress pushes to send: SC_20002 (tasks), SC_20102 (weekly missions),
 // SC_20103 (weekly missions unlocked by a level up), SC_20202 (activity
@@ -487,6 +570,9 @@ func (game *Game) applyTaskEvents(ctx context.Context, queries *db.Queries, comm
 	var level uint32
 	for _, event := range events {
 		subTypes[event.SubType] = true
+		if event.TaskID != 0 {
+			continue
+		}
 		keys := []taskCounterKey{{event.SubType, event.Target}}
 		if event.Target != 0 {
 			keys = append(keys, taskCounterKey{event.SubType, 0})
@@ -512,10 +598,10 @@ func (game *Game) applyTaskEvents(ctx context.Context, queries *db.Queries, comm
 
 	// progress returns the task's progress after the events, and whether any
 	// of them counted for it
-	progress := func(subType uint32, target taskTarget, current uint32) (uint32, bool) {
+	progress := func(taskID, subType uint32, rawTarget json.RawMessage, target taskTarget, current uint32) (uint32, bool) {
 		counted := false
 		for _, event := range events {
-			if event.SubType != subType || !target.matches(event.Target) {
+			if event.SubType != subType || !taskEventMatches(taskID, rawTarget, target, event) {
 				continue
 			}
 			counted = true
@@ -559,7 +645,7 @@ func (game *Game) applyTaskEvents(ctx context.Context, queries *db.Queries, comm
 					continue
 				}
 			}
-			value, counted := progress(config.SubType, config.target, task.Progress)
+			value, counted := progress(task.TaskID, config.SubType, config.TargetID, config.target, task.Progress)
 			if !counted {
 				continue
 			}
@@ -589,7 +675,7 @@ func (game *Game) applyTaskEvents(ctx context.Context, queries *db.Queries, comm
 			}
 			// weekly missions keep counting past their target (2/1 wins in the
 			// capture)
-			value, counted := progress(config.SubType, config.target, task.Progress)
+			value, counted := progress(task.TaskID, config.SubType, config.TargetID, config.target, task.Progress)
 			if !counted {
 				continue
 			}
@@ -643,7 +729,7 @@ func (game *Game) applyTaskEvents(ctx context.Context, queries *db.Queries, comm
 			if !ok || task.finished {
 				continue
 			}
-			value, counted := progress(config.SubType, config.target, task.progress)
+			value, counted := progress(task.taskID, config.SubType, config.TargetID, config.target, task.progress)
 			if !counted {
 				continue
 			}
@@ -687,7 +773,7 @@ func (game *Game) activityTaskLists(ctx context.Context, queries *db.Queries, co
 // taskActivityTypes) running at now with their tasks, without progress.
 func openTaskActivities(now time.Time) []taskActivity {
 	var activities []taskActivity
-	for _, config := range taskActivities {
+	for _, config := range activitySnapshot().taskActivities {
 		if !config.Time.Open(now) {
 			continue
 		}
@@ -700,8 +786,27 @@ func openTaskActivities(now time.Time) []taskActivity {
 	return activities
 }
 
+// openActivityIDs are the ids of the task activities running at now: the log's
+// view of what a submitted act_id could have matched.
+func openActivityIDs(now time.Time) []uint32 {
+	activities := openTaskActivities(now)
+	ids := make([]uint32, 0, len(activities))
+	for _, activity := range activities {
+		ids = append(ids, activity.id)
+	}
+	return ids
+}
+
 // activityTaskProgress fills in the commander's progress on activities' tasks.
 func activityTaskProgress(ctx context.Context, queries *db.Queries, commanderID uint32, activities []taskActivity) error {
+	// the daily tasks of a rolled activity (activitydaily.go) start over
+	// before their rows are read, whichever way they are reached
+	now := time.Now()
+	for _, activity := range activities {
+		if _, _, err := rollActivityDay(ctx, queries, commanderID, activity.id, now); err != nil {
+			return err
+		}
+	}
 	rows, err := queries.ListActivityTasks(ctx, commanderID)
 	if err != nil {
 		return err
@@ -710,10 +815,76 @@ func activityTaskProgress(ctx context.Context, queries *db.Queries, commanderID 
 	for _, row := range rows {
 		stored[[2]uint32{row.ActID, row.TaskID}] = row
 	}
+	activityTable := activitySnapshot().configs
 	for _, activity := range activities {
 		for i, task := range activity.tasks {
 			row := stored[[2]uint32{activity.id, task.taskID}]
 			activity.tasks[i].progress, activity.tasks[i].finished = row.Progress, row.Finished
+			taskConfig := taskConfigs[task.taskID]
+			if row.Finished {
+				continue
+			}
+			// 补丁 55: the activity tasks "登录游戏" (sub_type 1011, target 1) have
+			// no event of their own: 1011 is the commander level, which only
+			// moves on a level up. A commander is always level 1 or more, so
+			// the task is done once it is on the page (the client's own
+			// progress for it is the server's, nothing to count).
+			if taskConfig.SubType == TaskSubLevel && taskConfig.TargetNum == 1 && activity.tasks[i].progress < 1 {
+				activity.tasks[i].progress = 1
+			}
+			// 补丁 56: a task asking for material shows what is held (activitymaterial.go)
+			if kind, item, _, ok := materialTask(taskConfig); ok {
+				held, err := materialHeld(ctx, queries, commanderID, kind, item)
+				if err != nil {
+					return err
+				}
+				activity.tasks[i].progress = held
+			}
+			// 补丁 94: a holiday villa's 1007 task is done while every item it lists is held
+			if value, ok, err := materialSetProgress(ctx, queries, commanderID, taskConfig); err != nil {
+				return err
+			} else if ok {
+				activity.tasks[i].progress = value
+			}
+			// 补丁 98: 客栈等级 / 建筑等级 (9008 / 9009) read the TOWN2 (activitytown2.go)
+			if value, ok, err := town2TaskProgress(ctx, queries, commanderID, taskConfig); err != nil {
+				return err
+			} else if ok {
+				activity.tasks[i].progress = value
+			}
+			// 补丁 97: 小镇等级 / 建筑等级 tasks read the town (activitytown.go)
+			if value, ok, err := townTaskProgress(ctx, queries, commanderID, taskConfig); err != nil {
+				return err
+			} else if ok {
+				activity.tasks[i].progress = value
+			}
+			// 补丁 96: 解锁守护神数量 counts the guardians got, also before the page opened
+			if taskConfig.SubType == TaskSubGuardianGot {
+				got, err := guardianTaskProgress(ctx, queries, commanderID, now)
+				if err != nil {
+					return err
+				}
+				activity.tasks[i].progress = max(activity.tasks[i].progress, got)
+			}
+			if taskConfig.SubType == taskSubCruiseWeek {
+				activity.tasks[i].progress = cruiseWeekTaskProgress(taskConfig, func(id uint32) bool {
+					return stored[[2]uint32{activity.id, id}].Finished
+				})
+			}
+			if taskConfig.SubType == taskSubActivityPT && len(taskConfig.target.ids) == 1 {
+				linked := activityTable[taskConfig.target.ids[0]]
+				if pt, ok := ptMark2Config(linked); ok {
+					state, err := activityState(ctx, queries, commanderID, linked)
+					if err != nil {
+						return err
+					}
+					total, err := ptMark2Total(ctx, queries, commanderID, state, pt.PT)
+					if err != nil {
+						return err
+					}
+					activity.tasks[i].progress = total
+				}
+			}
 		}
 	}
 	return nil
@@ -723,12 +894,17 @@ func activityTaskProgress(ctx context.Context, queries *db.Queries, commanderID 
 // for the cruise pass where it holds battlepass_task_group ids, a group
 // opening each week (group_mask) since the activity started
 // (CrusingTaskLayer, GetServerOverWeek).
+//
+// 补丁 43 (2026-12-08): the ids with no row in the task table are left out
+// (knownTasks): a few task pages (5344, 5406, 5714, 5751, 50603) list a task
+// or four that neither the client's nor the server's table has, and handing
+// the client an id it has no row for breaks the page.
 func activityTaskIDs(config activityConfig, now time.Time) []uint32 {
 	if config.Type != activityTypeCruise {
-		return config.tasks
+		return knownTasks(config.tasks)
 	}
-	elapsed := now.Sub(periodStart(config.Time.Start, week)).Truncate(time.Second)
-	weeks := uint32((elapsed + week - 1) / week)
+	elapsed := now.Sub(periodStart(cruiseScheduleStart(config), week)).Truncate(time.Second)
+	weeks := uint32(max(0, (elapsed+week-1)/week))
 	var tasks []uint32
 	for _, groupID := range config.tasks {
 		group, ok := battlepassTaskGroups[groupID]
@@ -782,6 +958,9 @@ func (game *Game) handleSubmitTask(client *connection.Client, req *protobuf.CS_2
 		logger.WithFields("Task", logger.FieldValue("id", req.GetId()), logger.FieldValue("progress", claim.task.Progress), logger.FieldValue("target", claim.config.TargetNum)).Warn("claim refused")
 		return client.Send(&protobuf.SC_20006{Result: result(errRefused)})
 	}
+	// what the commander is paid in: see newServerTaskDrops (taskClaim itself
+	// keeps the task table's drops)
+	claim.drops = newServerTaskDrops(claim.task.TaskID, claim.drops, time.Now())
 	awards, err := game.claimTasks(ctx, client, []taskClaimed{claim}, nil)
 	if err != nil && !refused(err) {
 		return err
@@ -803,6 +982,7 @@ func (game *Game) handleSubmitTasks(client *connection.Client, req *protobuf.CS_
 			return err
 		}
 		if ok && !slices.Contains(reply.IdList, id) {
+			claim.drops = newServerTaskDrops(claim.task.TaskID, claim.drops, time.Now())
 			claims = append(claims, claim)
 			reply.IdList = append(reply.IdList, id)
 		}
@@ -835,6 +1015,16 @@ func (game *Game) taskClaim(ctx context.Context, commanderID, id uint32) (taskCl
 		if err != nil || !allowed {
 			return taskClaimed{}, false, err
 		}
+	}
+	if held, err := randomDailyTaskAllowed(ctx, game.DB.Queries, commanderID, id, time.Now()); err != nil || !held {
+		return taskClaimed{}, false, err
+	}
+	if held, err := taskPoolTaskAllowed(ctx, game.DB.Queries, commanderID, id, time.Now()); err != nil || !held {
+		return taskClaimed{}, false, err
+	}
+	// a vote stage's ticket task, while the stage runs and isn't full (activityvote.go, 补丁 83)
+	if held, err := voteTaskAllowed(ctx, game.DB.Queries, commanderID, id, time.Now()); err != nil || !held {
+		return taskClaimed{}, false, err
 	}
 	config, ok := taskConfigs[id]
 	task, err := game.DB.GetTask(ctx, db.GetTaskParams{CommanderID: commanderID, TaskID: id})
@@ -905,6 +1095,24 @@ func (game *Game) claimTasks(ctx context.Context, client *connection.Client, cla
 			if err != nil {
 				return err
 			}
+			dailyHeld, err := randomDailyTaskAllowed(ctx, tx.Queries, client.CommanderID, claim.task.TaskID, time.Unix(int64(now), 0))
+			if err != nil {
+				return err
+			}
+			poolHeld, err := taskPoolTaskAllowed(ctx, tx.Queries, client.CommanderID, claim.task.TaskID, time.Unix(int64(now), 0))
+			if err != nil {
+				return err
+			}
+			voteHeld, err := voteTaskAllowed(ctx, tx.Queries, client.CommanderID, claim.task.TaskID, time.Unix(int64(now), 0))
+			if err != nil {
+				return err
+			}
+			allowed = allowed && dailyHeld && poolHeld && voteHeld
+			// a full vote stage's ticket task: claimed without its tickets (补丁 117)
+			voteFull, err := voteTaskFull(ctx, tx.Queries, client.CommanderID, claim.task.TaskID, time.Unix(int64(now), 0))
+			if err != nil {
+				return err
+			}
 			if !allowed || current.SubmitTime != 0 || current.AcceptTime != claim.task.AcceptTime ||
 				(isNewServerTask(claim.task.TaskID) && current.Progress < claim.config.TargetNum) {
 				return errRefused
@@ -964,6 +1172,9 @@ func (game *Game) claimTasks(ctx context.Context, client *connection.Client, cla
 				}
 			}
 			drops := configDrops(claim.drops)
+			if voteFull {
+				drops = withoutVoteTickets(drops)
+			}
 			guildDrops, notices, err := game.guildTaskClaimed(tx, claim.task.TaskID, claim.config)
 			if err != nil {
 				return err
@@ -1023,35 +1234,61 @@ func (game *Game) handleClientTaskEvent(client *connection.Client, req *protobuf
 // removal (SC_20204), then the rewards.
 func (game *Game) handleSubmitActivityTasks(client *connection.Client, req *protobuf.CS_20205) error {
 	ctx := context.Background()
-	activities, err := game.activityTaskLists(ctx, game.DB.Queries, client.CommanderID, time.Now())
-	if err != nil {
+	// an avatar frame's tasks have local ids (avatarframe.go)
+	if handled, err := game.submitAvatarFrameTasks(client, req); handled {
 		return err
 	}
-	var claimed []activityTask
-	for _, activity := range activities {
-		if activity.id != req.GetActId() {
-			continue
-		}
-		for _, task := range activity.tasks {
-			if slices.Contains(req.GetTaskIds(), task.taskID) {
-				claimed = append(claimed, task)
-			}
-		}
-	}
-	if len(claimed) != len(req.GetTaskIds()) {
+	if len(req.GetTaskIds()) == 0 {
 		return client.Send(&protobuf.SC_20206{Result: result(errRefused)})
-	}
-	for _, task := range claimed {
-		if config, ok := taskConfigs[task.taskID]; !ok || task.finished || task.progress < config.TargetNum {
-			return client.Send(&protobuf.SC_20206{Result: result(errRefused)})
-		}
 	}
 	reply := &protobuf.SC_20206{Result: result(nil)}
 	var removed *protobuf.ACT_TASK_LIST
-	err = game.tx(ctx, client, func(tx *Tx) (err error) {
+	var unmatched bool
+	err := game.tx(ctx, client, func(tx *Tx) error {
+		activities, err := game.activityTaskLists(ctx, tx.Queries, client.CommanderID, time.Now())
+		if err != nil {
+			return err
+		}
+		var claimed []activityTask
+		for _, activity := range activities {
+			if activity.id != req.GetActId() {
+				continue
+			}
+			for _, task := range activity.tasks {
+				if slices.Contains(req.GetTaskIds(), task.taskID) {
+					claimed = append(claimed, task)
+				}
+			}
+		}
+		if len(claimed) != len(req.GetTaskIds()) {
+			unmatched = true
+			return errRefused
+		}
+		for _, task := range claimed {
+			if config, ok := taskConfigs[task.taskID]; !ok || task.finished || task.progress < config.TargetNum {
+				return errRefused
+			}
+		}
 		reply.AwardList, removed, err = tx.finishActivityTasks(req.GetActId(), claimed)
 		return err
 	})
+	if unmatched {
+		logger.WithFields(
+			"ActivityTasks",
+			logger.FieldValue("act", req.GetActId()),
+			logger.FieldValue("tasks", req.GetTaskIds()),
+			logger.FieldValue("open", openActivityIDs(time.Now())),
+		).Warn("submitted tasks match no open task activity")
+		// the island's development season lists its own tasks and the client
+		// submits them the same way (island_season.task_list, island_task)
+		if handled, err := game.claimIslandSeasonTasks(client, req); handled {
+			return err
+		}
+		return client.Send(&protobuf.SC_20206{Result: result(errRefused)})
+	}
+	if refused(err) {
+		return client.Send(&protobuf.SC_20206{Result: result(err)})
+	}
 	if err != nil {
 		return err
 	}
@@ -1067,16 +1304,61 @@ func (game *Game) handleSubmitActivityTasks(client *connection.Client, req *prot
 func (tx *Tx) finishActivityTasks(actID uint32, tasks []activityTask) ([]*protobuf.DROPINFO, *protobuf.ACT_TASK_LIST, error) {
 	var drops []*protobuf.DROPINFO
 	removed := &protobuf.ACT_TASK_LIST{ActId: proto.Uint32(actID)}
+	// The voucher path also uses this function, with its initial lookup
+	// outside the transaction. Check the finish records under the write lock.
+	finished := map[uint32]bool{}
+	rows, err := tx.ListActivityTasks(tx.ctx, tx.commanderID)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, row := range rows {
+		if row.ActID == actID && row.Finished {
+			finished[row.TaskID] = true
+		}
+	}
+	before := map[uint32]uint32{}
+	activity := activitySnapshot().configs[actID]
+	// the tasks counting other tasks done (sub_type 90): the cruise pass's weeks,
+	// the clue map's chains (补丁 54)
+	for _, id := range activityTaskIDs(activity, time.Now()) {
+		if config := taskConfigs[id]; config.SubType == taskSubCruiseWeek && !finished[id] {
+			before[id] = cruiseWeekTaskProgress(config, func(id uint32) bool { return finished[id] })
+		}
+	}
 	for _, task := range tasks {
-		if err := tx.FinishActivityTask(tx.ctx, db.FinishActivityTaskParams{CommanderID: tx.commanderID, ActID: actID, TaskID: task.taskID, Progress: task.progress}); err != nil {
+		if finished[task.taskID] {
+			return nil, nil, errRefused
+		}
+		finished[task.taskID] = true
+		if err := tx.spendMaterial(taskConfigs[task.taskID]); err != nil {
+			return nil, nil, err
+		}
+		// 补丁 94: a repeatable task (Task:isCircle) goes back to 0 instead of being finished
+		if activityTaskCircle(taskConfigs[task.taskID]) {
+			if err := tx.SetActivityTaskProgress(tx.ctx, db.SetActivityTaskProgressParams{CommanderID: tx.commanderID, ActID: actID, TaskID: task.taskID, Progress: 0}); err != nil {
+				return nil, nil, err
+			}
+		} else if err := tx.FinishActivityTask(tx.ctx, db.FinishActivityTaskParams{CommanderID: tx.commanderID, ActID: actID, TaskID: task.taskID, Progress: task.progress}); err != nil {
 			return nil, nil, err
 		}
 		awards := configDrops(taskConfigs[task.taskID].awards)
+		// 补丁 94: a wharf fleet's task brings its activity_holiday_trans award
+		awards = append(awards, configDrops(holidayTransByTask[task.taskID])...)
 		if err := tx.grantDrops(awards); err != nil {
 			return nil, nil, err
 		}
 		drops = append(drops, awards...)
 		removed.Tasks = append(removed.Tasks, &protobuf.ACT_TASK{Id: proto.Uint32(task.taskID), Progress: proto.Uint32(task.progress)})
+	}
+	progress := &protobuf.ACT_TASK_LIST{ActId: proto.Uint32(actID)}
+	for _, id := range slices.Sorted(maps.Keys(before)) {
+		value := cruiseWeekTaskProgress(taskConfigs[id], func(id uint32) bool { return finished[id] })
+		if value != before[id] && !finished[id] {
+			progress.Tasks = append(progress.Tasks, &protobuf.ACT_TASK{Id: proto.Uint32(id), Progress: proto.Uint32(value)})
+		}
+	}
+	if len(progress.Tasks) != 0 {
+		tx.push(&protobuf.SC_20202{Info: []*protobuf.ACT_TASK_LIST{progress}})
 	}
 	return drops, removed, nil
 }

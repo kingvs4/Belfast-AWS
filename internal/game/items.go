@@ -404,6 +404,10 @@ func storableDrop(kind, id uint32) bool {
 	case dropTypeMeowfficer:
 		_, ok := meowfficerTemplates[id]
 		return ok
+	case dropTypeVItem:
+		// only the skin discount coupons: the other virtual items are given by
+		// their own activities
+		return vitemLinks[id].VirtualType == virtualTypeSkinCoupon
 	}
 	return false
 }
@@ -537,6 +541,12 @@ func (tx *Tx) useItem(id, count uint32, arg []uint32) ([]*protobuf.DROPINFO, err
 func resolveContent(drops []*protobuf.DROPINFO, kind, id, number uint32) []*protobuf.DROPINFO {
 	if _, item := itemUses[id]; kind != dropTypeItem || item {
 		return mergeDrop(drops, kind, id, number)
+	}
+	// a skin discount coupon (a virtual item of the wallet) that a pack's
+	// display_icon lists as a bag item (the carnival discount pack's
+	// [2, 65551, 1]): it is given to the wallet
+	if vitemLinks[id].VirtualType == virtualTypeSkinCoupon {
+		return mergeDrop(drops, dropTypeVItem, id, number)
 	}
 	if pack, ok := dropPacks[id]; ok {
 		for _, drop := range pack.draw(number) {

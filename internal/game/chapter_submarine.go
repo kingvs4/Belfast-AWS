@@ -32,16 +32,13 @@ func (tx *Tx) beginCampaignBattle(req *protobuf.CS_40001, ships map[uint32]db.Sh
 	if err != nil {
 		return err
 	}
-	if session == nil || session.battleCell(req.GetData()) == nil || len(req.GetShipIdList()) == 0 {
+	if session == nil {
 		return errRefused
 	}
-	if previous, err := tx.CampaignBattleBeginning(tx.ctx, tx.commanderID); err == nil &&
-		previous.ChapterID == session.info.GetId() && previous.StartedAt >= time.Now().Unix()-1800 {
+	active := session.groupForShips(req.GetShipIdList())
+	if active == nil || session.cellForGroup(active, req.GetData()) == nil {
 		return errRefused
-	} else if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return err
 	}
-	active := session.activeGroup()
 	seen := map[uint32]bool{}
 	for _, id := range req.GetShipIdList() {
 		ship, owned := ships[id]
@@ -51,32 +48,52 @@ func (tx *Tx) beginCampaignBattle(req *protobuf.CS_40001, ships map[uint32]db.Sh
 		}
 		seen[id] = true
 	}
+	previous, err := tx.CampaignBattleBeginning(tx.ctx, tx.commanderID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	now := time.Now().Unix()
+	if err == nil && previous.ChapterID == session.info.GetId() && previous.StartedAt >= now-1800 {
+		// Quitting from pause sends no finish. A new start for the same
+		// enemy and surface fleet implies a retry. cellForGroup checked the
+		// fleet's current position, and moving would have cleared the receipt.
+		if previous.ExpeditionID != req.GetData() {
+			return errRefused
+		}
+		var previousShips []uint32
+		if err := json.Unmarshal(previous.ShipIDs, &previousShips); err != nil || len(previousShips) != len(seen) {
+			return errRefused
+		}
+		for _, id := range previousShips {
+			if !seen[id] {
+				return errRefused
+			}
+			delete(seen, id)
+		}
+	}
 	ids, err := json.Marshal(req.GetShipIdList())
 	if err != nil {
 		return err
 	}
 	return tx.SaveCampaignBattleBeginning(tx.ctx, tx.commanderID, db.CampaignBattleBeginning{
-		ChapterID: session.info.GetId(), ExpeditionID: req.GetData(), StartedAt: time.Now().Unix(), ShipIDs: ids})
+		ChapterID: session.info.GetId(), ExpeditionID: req.GetData(), StartedAt: now, ShipIDs: ids})
 }
 
-func validateCampaignFinish(ctx context.Context, q *db.Queries, commander uint32, session *chapterSession, req *protobuf.CS_40003) error {
-	begun, err := q.CampaignBattleBeginning(ctx, commander)
-	if errors.Is(err, sql.ErrNoRows) {
+func validateCampaignFinish(session *chapterSession, active *protobuf.GROUPINCHAPTER_P13, begun db.CampaignBattleBeginning, ids []uint32, req *protobuf.CS_40003) error {
+	if session == nil || active == nil || begun.ChapterID != session.info.GetId() ||
+		begun.ExpeditionID != req.GetData() || begun.StartedAt < time.Now().Unix()-1800 {
 		return errRefused
 	}
-	if err != nil {
-		return err
-	}
-	if begun.ChapterID != session.info.GetId() || begun.ExpeditionID != req.GetData() || begun.StartedAt < time.Now().Unix()-1800 {
-		return errRefused
-	}
-	var ids []uint32
-	if err := json.Unmarshal(begun.ShipIDs, &ids); err != nil {
-		return err
+	seen := make(map[uint32]bool, len(ids))
+	for _, id := range ids {
+		if seen[id] {
+			return errRefused
+		}
+		seen[id] = true
 	}
 	for _, stat := range req.GetStatistics() {
-		if slices.ContainsFunc(session.activeGroup().ShipList, func(s *protobuf.SHIPINCHAPTER_P13) bool { return s.GetId() == stat.GetShipId() }) &&
-			!slices.Contains(ids, stat.GetShipId()) {
+		if slices.ContainsFunc(active.ShipList, func(s *protobuf.SHIPINCHAPTER_P13) bool { return s.GetId() == stat.GetShipId() }) &&
+			!seen[stat.GetShipId()] {
 			return errRefused
 		}
 	}
@@ -198,8 +215,7 @@ func addChapterSubmarines(info *protobuf.CURRENTCHAPTERINFO, template *chapterTe
 // scenarioStatGroups only accepts live deployed ships: the active surface
 // group plus a deployed submarine group when its ammo and hunting range allow
 // support. It also rejects duplicate stats (otherwise EXP could be doubled).
-func (session *chapterSession) scenarioStatGroups(stats []*protobuf.STATISTICSINFO, ships map[uint32]db.Ship, bonuses map[uint32]submarineEquipmentBonus) ([]*protobuf.GROUPINCHAPTER_P13, map[uint32]db.Ship, error) {
-	active := session.activeGroup()
+func (session *chapterSession) scenarioStatGroups(active *protobuf.GROUPINCHAPTER_P13, stats []*protobuf.STATISTICSINFO, ships map[uint32]db.Ship, bonuses map[uint32]submarineEquipmentBonus) ([]*protobuf.GROUPINCHAPTER_P13, map[uint32]db.Ship, error) {
 	if active == nil || len(stats) == 0 {
 		return nil, nil, errRefused
 	}

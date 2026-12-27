@@ -313,7 +313,7 @@ func (game *Game) AdminStates(ctx context.Context, commanderID uint32) ([]AdminS
 	var states []AdminState
 	for _, id := range slices.Sorted(maps.Keys(byActivity)) {
 		state := byActivity[id]
-		config, known := activityConfigs[id]
+		config, known := activitySnapshot().configs[id]
 		if known {
 			state.Type = config.Type
 			state.Start, state.End = lifeUnix(config.Time.Start), lifeUnix(config.Time.End)
@@ -641,7 +641,8 @@ func (game *Game) AdminShops(ctx context.Context, commanderID uint32) ([]AdminSh
 	if err != nil {
 		return nil, err
 	}
-	for id, config := range activityConfigs {
+	configs := activitySnapshot().configs
+	for id, config := range configs {
 		if config.Type != activityTypeNewServerShop && config.Type != activityTypeBlackFridayShop || activities[id] != nil {
 			continue
 		}
@@ -651,7 +652,7 @@ func (game *Game) AdminShops(ctx context.Context, commanderID uint32) ([]AdminSh
 		}
 	}
 	for _, id := range slices.Sorted(maps.Keys(activities)) {
-		config := activityConfigs[id]
+		config := configs[id]
 		shop := AdminShop{Kind: AdminShopNewServer, Activity: id, ActType: config.Type}
 		if _, stop, err := shopWindow(ctx, q, commanderID, config); err != nil {
 			return nil, err

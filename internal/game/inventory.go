@@ -32,7 +32,14 @@ const spweaponBagSize = 150
 
 // AddResource gives the commander amount of a player_resource.
 func (tx *Tx) AddResource(resourceID, amount uint32) error {
-	return tx.Queries.AddResource(tx.ctx, db.AddResourceParams{CommanderID: tx.commanderID, ResourceID: resourceID, Amount: amount})
+	if err := tx.Queries.AddResource(tx.ctx, db.AddResourceParams{CommanderID: tx.commanderID, ResourceID: resourceID, Amount: amount}); err != nil {
+		return err
+	}
+	if taskResourceGains[resourceID] && amount > 0 {
+		tx.event(TaskEvent{SubType: taskSubGainResource, Target: resourceID, Count: amount})
+	}
+	// the old PT pages count what is gained of their resource (activityptbuff.go)
+	return tx.recordPTBuff(resourceID, amount)
 }
 
 // SpendResource takes amount of a player_resource, ErrNotEnough if the
@@ -47,6 +54,10 @@ func (tx *Tx) SpendResource(resourceID, amount uint32) error {
 	}
 	if err == nil && resourceID == ResourceOil {
 		tx.event(TaskEvent{SubType: TaskSubSpendOil, Count: amount})
+	}
+	if err == nil {
+		// the type 2 PT pages count what is spent (activityptcount.go)
+		err = tx.recordPTSpend(resourceID, amount)
 	}
 	return err
 }
@@ -104,6 +115,12 @@ func (tx *Tx) SpendItem(itemID, count uint32) error {
 // AddVirtualItem adds amount to an item_virtual_data_statistics counter.
 // Weekly mission points count for TaskSubWeeklyPt.
 func (tx *Tx) AddVirtualItem(itemID, amount uint32) error {
+	if err := tx.recordActivityPT(itemID, amount); err != nil {
+		return err
+	}
+	if err := tx.recordPuzzlePiece(itemID); err != nil {
+		return err
+	}
 	if err := tx.Queries.AddVirtualItem(tx.ctx, db.AddVirtualItemParams{CommanderID: tx.commanderID, ItemID: itemID, Amount: amount}); err != nil {
 		return err
 	}
@@ -111,6 +128,23 @@ func (tx *Tx) AddVirtualItem(itemID, amount uint32) error {
 		tx.event(TaskEvent{SubType: TaskSubWeeklyPt, Count: amount})
 	}
 	return nil
+}
+
+// SpendVirtualCounter takes count from an item_virtual_data_statistics counter,
+// ErrNotEnough if it holds fewer. (Named to avoid shadowing the embedded
+// Queries.SpendVirtualItem used by coloring.go.)
+func (tx *Tx) SpendVirtualCounter(itemID, count uint32) error {
+	if count == 0 {
+		return nil
+	}
+	if err := tx.recordActivityPT(itemID, 0); err != nil {
+		return err
+	}
+	n, err := tx.Queries.SpendVirtualItem(tx.ctx, db.SpendVirtualItemParams{Count: count, CommanderID: tx.commanderID, ItemID: itemID})
+	if err == nil && n == 0 {
+		err = ErrNotEnough
+	}
+	return err
 }
 
 // AddEquipment puts count of an equip_data_template id in the depot.

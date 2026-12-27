@@ -1,6 +1,8 @@
 package game
 
 import (
+	"context"
+
 	"github.com/ggmolly/belfast/internal/connection"
 	"github.com/ggmolly/belfast/internal/protobuf"
 )
@@ -11,7 +13,12 @@ func (game *Game) handleAppreciationVersion(client *connection.Client, req *prot
 	return nil
 }
 
-// handleEmojiInfo answers EmojiInfoRequestCommand: no extra emojis unlocked.
+// handleEmojiInfo answers EmojiInfoRequestCommand (CS_11601 type 0, at
+// login): the emojis got from drops (ownedEmojis, emoji.go, 补丁 145).
 func (game *Game) handleEmojiInfo(client *connection.Client, req *protobuf.CS_11601) error {
-	return client.Send(&protobuf.SC_11602{})
+	list, err := ownedEmojis(context.Background(), game.DB.Queries, client.CommanderID)
+	if err != nil {
+		return err
+	}
+	return client.Send(&protobuf.SC_11602{EmojiList: list})
 }

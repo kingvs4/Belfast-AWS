@@ -294,6 +294,14 @@ func islandOrdersUpdate(state *islandState, now time.Time) (*islandOrderChanges,
 		}
 		extra.Day = day
 	}
+	// Expired next-day flags can also be present in already persisted slots.
+	for _, slot := range orders.GetSlotList() {
+		if slot.GetType() == islandOrderNormal && slot.GetViewFlag() == islandOrderTomorrow &&
+			int64(slot.GetSubmitTime()) <= now.Unix() {
+			slot.ViewFlag = proto.Uint32(0)
+			changes.slots = append(changes.slots, slot)
+		}
+	}
 	if weekStart := periodStart(now, week).Unix(); extra.Week != weekStart {
 		if extra.Week != 0 {
 			orders.TimeSlotNum = proto.Uint32(0)
@@ -537,6 +545,12 @@ func orderAward(level, tendency uint32, urgent bool) (exp, funds uint32) {
 	return award[0], award[1]
 }
 
+// CN 2026-01-08: requests and transport loads stop getting more expensive
+// at island level 40. Keep the actual order level for its rewards.
+func orderDemandLevel(level uint32) uint32 {
+	return min(level, 40)
+}
+
 // newCommonOrder is a new order for common slot id, shown after delay.
 // GUESS: it asks for items worth (island_item_data_template order_price)
 // the Development Funds it pays times island_set order_award_coefficient
@@ -547,7 +561,8 @@ func (state *islandState) newCommonOrder(id uint32, now time.Time, delay time.Du
 	orders := state.orders()
 	level := state.orderLevel()
 	tendency := orders.GetDailySelect()
-	_, funds := orderAward(level, tendency, false)
+	demand := orderDemandLevel(level)
+	_, funds := orderAward(demand, tendency, false)
 	start, submit, flag := now, now.Add(delay), uint32(0)
 	if orders.GetDailySlotNum() >= state.dailyOrderLimit() {
 		submit, flag = nextDay(now), islandOrderTomorrow
@@ -556,7 +571,7 @@ func (state *islandState) newCommonOrder(id uint32, now time.Time, delay time.Du
 		Id: proto.Uint32(id), Type: proto.Uint32(islandOrderNormal), CurSelect: proto.Uint32(tendency),
 		StartTime: proto.Uint32(uint32(start.Unix())), SubmitTime: proto.Uint32(uint32(submit.Unix())),
 		Position: proto.Uint32(state.orderPosition()), DialogId: proto.Uint32(randomOrderDialog()),
-		Cost:    state.orderCost(funds*islandSetInt("order_award_coefficient")/100, level),
+		Cost:    state.orderCost(funds*islandSetInt("order_award_coefficient")/100, demand),
 		OrderLv: proto.Uint32(level), ViewFlag: proto.Uint32(flag),
 	})
 }
@@ -566,13 +581,14 @@ func (state *islandState) newCommonOrder(id uint32, now time.Time, delay time.Du
 // order_special_duration.
 func (state *islandState) newUrgentOrder(id uint32, now time.Time) *protobuf.PB_ISLAND_ORDER_SLOT {
 	level := state.orderLevel()
-	_, funds := orderAward(level, 0, true)
+	demand := orderDemandLevel(level)
+	_, funds := orderAward(demand, 0, true)
 	return protocol.FillRequired(&protobuf.PB_ISLAND_ORDER_SLOT{
 		Id: proto.Uint32(id), Type: proto.Uint32(islandOrderUrgent), CurSelect: proto.Uint32(0),
 		StartTime:  proto.Uint32(uint32(now.Unix())),
 		SubmitTime: proto.Uint32(uint32(now.Unix()) + islandSetInt("order_special_duration")),
 		Position:   proto.Uint32(state.orderPosition()), DialogId: proto.Uint32(randomOrderDialog()),
-		Cost:    state.orderCost(funds*islandSetInt("order_award_coefficient")/100, level),
+		Cost:    state.orderCost(funds*islandSetInt("order_award_coefficient")/100, demand),
 		OrderLv: proto.Uint32(level), ViewFlag: proto.Uint32(0),
 	})
 }

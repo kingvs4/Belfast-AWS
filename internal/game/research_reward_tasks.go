@@ -19,7 +19,7 @@ const (
 // Scope is the configured permanent research-reward task set, not every task
 // sharing these subtypes. No tasks are inserted and no rewards are submitted.
 func researchRewardStateTask(id uint32) bool {
-	activity, ok := activityConfigs[632]
+	activity, ok := activitySnapshot().configs[632]
 	if !ok || activity.Type != 71 {
 		return false
 	}

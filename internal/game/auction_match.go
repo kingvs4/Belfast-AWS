@@ -158,6 +158,11 @@ type auctionMatch struct {
 	phase      auctionPhase
 	stamp      uint64 // changes with the phase: stale timers do nothing
 	bids       uint32
+
+	// the round's winner and its bid, kept from SC_23407 until settled
+	// (leave zeroes a player's bid; patch 148)
+	winner *auctionPlayer
+	price  uint32
 }
 
 // auctionOutbox is what to send once the hall is unlocked: functions run
@@ -590,6 +595,10 @@ func (match *auctionMatch) endBids(out *auctionOutbox) {
 			winner = bidders[0]
 		}
 	}
+	match.winner, match.price = winner, 0
+	if winner != nil {
+		match.price = winner.bid
+	}
 	results := &protobuf.SC_23407{Timestamp: proto.Uint32(uint32(now.Add(seconds(auctionSetting("publicity_time"))).Unix()))}
 	for _, player := range match.players {
 		state := uint32(0)
@@ -606,7 +615,7 @@ func (match *auctionMatch) endBids(out *auctionOutbox) {
 	match.after(seconds(auctionSetting("publicity_time")), func(out *auctionOutbox) {
 		switch {
 		case winner != nil:
-			match.settle(winner, out)
+			match.settle(out)
 		case len(bidders) == 0:
 			match.end()
 		default:
@@ -615,13 +624,20 @@ func (match *auctionMatch) endBids(out *auctionOutbox) {
 	})
 }
 
-// settle hands the lot to winner (SC_23408): change_gold is what each
-// commander's coins change by, the lot's value minus the bid for the
-// winner, the dividend for the others when the winner lost coins.
-func (match *auctionMatch) settle(winner *auctionPlayer, out *auctionOutbox) {
+// settle hands the lot to the round's winner (SC_23408): change_gold is
+// what each commander's coins change by, the lot's value minus the bid for
+// the winner, the dividend for the others when the winner lost coins.
+//
+// Patch 148: the winner and its bid are the ones SC_23407 announced
+// (leave zeroes a player's bid), and a winner who left during the
+// publicity is settled all the same, without the push: leaving no longer
+// escapes a losing bid. GUESS: a winner whose connection closed is still
+// not settled (Run fails on a closed client).
+func (match *auctionMatch) settle(out *auctionOutbox) {
+	winner, bid := match.winner, match.price
 	value := match.lot.value()
 	dividend := int64(0)
-	if loss := int64(winner.bid) - int64(value); loss > 0 {
+	if loss := int64(bid) - int64(value); loss > 0 {
 		dividend = loss * int64(auctionSetting("divided")) / 100
 	}
 	var items []*protobuf.PTGC_BID_KING_ITEM
@@ -629,24 +645,27 @@ func (match *auctionMatch) settle(winner *auctionPlayer, out *auctionOutbox) {
 		items = append(items, item.full())
 	}
 	for _, player := range match.players {
-		if !player.watching() {
+		won := player == winner
+		if player.bot() || (!player.watching() && !(won && !player.kicked)) {
 			continue
 		}
-		won := player == winner
 		change := dividend
 		if won {
-			change = int64(value) - int64(winner.bid)
+			change = int64(value) - int64(bid)
 		}
 		settlement := proto.Clone(&protobuf.SC_23408{
 			BidUserId:  proto.Uint32(winner.id),
-			BidPrice:   proto.Uint32(winner.bid),
+			BidPrice:   proto.Uint32(bid),
 			ItemList:   items,
 			ChangeGold: proto.Int32(int32(max(min(change, 1<<31-1), -1<<31))),
 		})
-		bid := winner.bid
+		gone := !player.watching()
 		out.run(player.seat.client, func(client *connection.Client) error {
 			if err := match.game.recordAuctionSettlement(client, match, won, bid, change); err != nil {
 				return err
+			}
+			if gone {
+				return nil // out of the auction scene: nothing to show
 			}
 			return client.Push(settlement)
 		})
@@ -733,6 +752,13 @@ func (match *auctionMatch) leave(player *auctionPlayer, out *auctionOutbox) {
 		match.broadcast(out, &protobuf.SC_23411{UserIds: []uint32{player.id}})
 	}
 	if !match.watched() {
+		// patch 148: the last commander left during the publicity; a
+		// commander's won lot is settled now, its timer won't (the match
+		// would end unsettled)
+		if match.phase == auctionPublicity && match.winner != nil && !match.winner.bot() && !match.winner.kicked {
+			match.settle(out)
+			return
+		}
 		match.end()
 		return
 	}

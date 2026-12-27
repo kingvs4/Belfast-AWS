@@ -129,6 +129,20 @@ func (tx *Tx) buyMiniGameGoods(id uint32, selected []*protobuf.SELECT_INFO, now 
 	if total > goods.PurchaseLimit-min(bought[id], goods.PurchaseLimit) {
 		return nil, errRefused
 	}
+	// MiniGameGoods:CanPurchase: no more once the first drop is owned up to
+	// Drop:getOwnedLimit, wherever it came from (patch 131; before, the
+	// tickets were spent on a skin or frame already owned)
+	if len(goods.Goods) > 0 {
+		if limit := miniGameOwnedLimit(goods.DropType, goods.Goods[0]); limit > 0 {
+			owned, err := tx.miniGameOwned(goods.DropType, goods.Goods[0], now)
+			if err != nil {
+				return nil, err
+			}
+			if owned >= limit {
+				return nil, errRefused
+			}
+		}
+	}
 	if err := tx.SpendResource(resourceGameTicket, goods.Price*total); err != nil {
 		return nil, err
 	}
@@ -139,4 +153,38 @@ func (tx *Tx) buyMiniGameGoods(id uint32, selected []*protobuf.SELECT_INFO, now 
 		CommanderID: tx.commanderID, GoodsID: id, MonthStart: startOfMonth(now).Unix(), Count: total,
 	})
 	return drops, err
+}
+
+// miniGameOwnedLimit is Drop:getOwnedLimit (model/vo/drop.lua LimitCase):
+// furniture its furniture_data_template count, an icon frame, a chat frame
+// or a skin 1, anything else 0 (no limit).
+func miniGameOwnedLimit(kind, id uint32) uint32 {
+	switch kind {
+	case dropTypeFurniture:
+		return furnitures[id].Count
+	case dropTypeIconFrame, dropTypeChatFrame, dropTypeSkin:
+		return 1
+	}
+	return 0
+}
+
+// miniGameOwned is Drop:getOwnedCount for the kinds miniGameOwnedLimit
+// limits: the furniture pieces owned, 1 for a frame or skin owned (a skin
+// as ShipSkinProxy:hasSkin, a timed one while it lasts).
+func (tx *Tx) miniGameOwned(kind, id uint32, now time.Time) (uint32, error) {
+	switch kind {
+	case dropTypeFurniture:
+		return tx.ownedCount(kind, id)
+	case dropTypeSkin:
+		owned, err := ownedSkins(tx.ctx, tx.Queries, tx.commanderID, now)
+		if err != nil || !hasSkin(owned, id) {
+			return 0, err
+		}
+		return 1, nil
+	}
+	has, err := ownsAttire(tx.ctx, tx.Queries, tx.commanderID, kind, id)
+	if err != nil || !has {
+		return 0, err
+	}
+	return 1, nil
 }

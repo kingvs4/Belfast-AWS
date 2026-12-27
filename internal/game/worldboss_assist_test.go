@@ -23,6 +23,7 @@ func assistFixture(t *testing.T) (*Game, db.Commander, db.Commander, db.Ship, *w
 	}
 	ship := addManualFixtureShip(t, g, viewer.ID, 30)
 	addAssistMainShip(t, g, viewer.ID)
+	openWorldBossSeasonForTest(t) // 补丁 77: the tests need a current season whatever the date
 	boss, err := loadWorldBoss(ctx, g.DB.Queries, owner.ID, serverNow())
 	if err != nil {
 		t.Fatal(err)

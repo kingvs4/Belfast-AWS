@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"math"
 	"slices"
 	"time"
 
@@ -366,7 +367,12 @@ func (tx *Tx) developBlueprint(shipID, count uint32, fateNeed bool, pay func(con
 	if before.maxed(config) {
 		return errRefused
 	}
-	after := before.addExp(config, count*config.itemExp())
+	// addExp also adds the saved remainder before applying levels.
+	gain := uint64(count) * uint64(config.itemExp())
+	if gain+uint64(before.exp) > math.MaxUint32 {
+		return errRefused
+	}
+	after := before.addExp(config, uint32(gain))
 	if ship.Level < after.needLevel(config, fateNeed) {
 		return errRefused
 	}
@@ -462,7 +468,14 @@ func (game *Game) handlePursueBlueprint(client *connection.Client, req *protobuf
 			if config.ur() {
 				pursued = &state.PursuedUr
 			}
-			if err := tx.SpendResource(ResourceGold, config.pursueCost(*pursued, req.GetCount())); err != nil {
+			if req.GetCount() > math.MaxUint32-*pursued {
+				return errRefused
+			}
+			cost := config.pursueCost(*pursued, req.GetCount())
+			if cost > math.MaxUint32 {
+				return errRefused
+			}
+			if err := tx.SpendResource(ResourceGold, uint32(cost)); err != nil {
 				return err
 			}
 			*pursued += req.GetCount()
@@ -515,7 +528,7 @@ func (game *Game) handleBlueprintSpeedup(client *connection.Client, req *protobu
 		if err := tx.SpendItem(req.GetItemid(), req.GetNumber()); err != nil {
 			return err
 		}
-		progress := min(task.Progress+req.GetNumber()*speedup[1], target)
+		progress := uint32(min(uint64(task.Progress)+uint64(req.GetNumber())*uint64(speedup[1]), uint64(target)))
 		if err := tx.SetTaskProgress(tx.ctx, db.SetTaskProgressParams{Progress: progress, CommanderID: tx.commanderID, TaskID: task.TaskID}); err != nil {
 			return err
 		}

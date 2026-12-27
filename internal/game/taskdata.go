@@ -1,7 +1,6 @@
 package game
 
 import (
-	"cmp"
 	"encoding/json"
 	"maps"
 	"slices"
@@ -13,6 +12,7 @@ import (
 type taskConfig struct {
 	Type         uint32          `json:"type"`
 	Level        uint32          `json:"level"`
+	Desc         string          `json:"desc"`
 	IsHead       uint32          `json:"is_head"` // first task of its chain
 	SubType      uint32          `json:"sub_type"`
 	TargetID     json.RawMessage `json:"target_id"`
@@ -55,6 +55,17 @@ type activityConfig struct {
 	ConfigID   uint32          `json:"config_id"`
 	ConfigData json.RawMessage `json:"config_data"`
 	Time       gamedata.Window `json:"time"`
+
+	// config_client as the table has it, read by the activities whose client
+	// config names a server thing (type 80: the ticket item)
+	ConfigClient json.RawMessage `json:"config_client"`
+
+	// what the back-office lists of a row, as the table has it (the game
+	// doesn't read them, so any shape fits and a row is never dropped for it)
+	Mark        json.RawMessage `json:"mark"`
+	IsShow      json.RawMessage `json:"is_show"`
+	TitleResTag json.RawMessage `json:"title_res_tag"`
+	PageInfo    json.RawMessage `json:"page_info"`
 
 	// for the activities with tasks (taskActivityTypes, task lists)
 	tasks []uint32 // config_data
@@ -121,6 +132,67 @@ var (
 	weeklyPhaseDrops [][][]uint32
 )
 
+// 补丁 72 (2026-12-10): sub_type 1001 is "gain target_id of a player_resource"
+// (63 rows, every target a player_resource: "累计收集200个能量晶屑" 441,
+// "总赚取「王国金币」" 625, "累计PT15000点" ...); nothing counted it.
+// taskResourceGains are the resources some such task counts: AddResource
+// records a gain of those (inventory.go).
+const taskSubGainResource = 1001
+
+var taskResourceGains map[uint32]bool
+
+// taskResourceRow is a player_resource row: itemid is the item the client
+// shows the resource with.
+type taskResourceRow struct {
+	ItemID uint32 `json:"itemid"`
+}
+
+// 补丁 71 (2026-12-10): many tasks list a resource as {2 (an item), the
+// resource's icon}: the Otherworld's [2, 65816, 600] (王国金币, the icon of
+// player_resource 625) and [2, 65817, 50] (冒险经验值, 626), and some 600 other
+// rows. The client reads those resources as the player's (LotteryLayer,
+// OtherworldTempleScene: getResource(625)); an item 65816 in the bag is never
+// read, so the coins were lost. The commissions read the same placeholders as
+// the resource whose itemid they are (readCommissionAwards). resourceIcons is
+// those icons: the itemid of exactly one player_resource that is no bag item
+// (item_data_statistics); an icon several resources share (59001: 1 and 16,
+// 59099...) is left as it is.
+func resourceIcons(resources map[uint32]taskResourceRow, bagItems map[uint32]struct{}) map[uint32]uint32 {
+	icons := map[uint32]uint32{}
+	shared := map[uint32]bool{}
+	for id, row := range resources {
+		if row.ItemID == 0 {
+			continue
+		}
+		if _, bag := bagItems[row.ItemID]; bag {
+			continue
+		}
+		if _, seen := icons[row.ItemID]; seen {
+			shared[row.ItemID] = true
+		}
+		icons[row.ItemID] = id
+	}
+	for icon := range shared {
+		delete(icons, icon)
+	}
+	return icons
+}
+
+// resourceIconAwards is awards with each {2, icon} of resourceIcons given as
+// {1, its resource}.
+func resourceIconAwards(awards [][]uint32, icons map[uint32]uint32) [][]uint32 {
+	var out [][]uint32
+	for _, award := range awards {
+		if len(award) >= 3 && award[0] == dropTypeItem {
+			if resource, ok := icons[award[1]]; ok {
+				award = append([]uint32{dropTypeResource, resource}, award[2:]...)
+			}
+		}
+		out = append(out, award)
+	}
+	return out
+}
+
 // handbookTaskPage is a commander manual page a task belongs to: as one of
 // its tasks (task_list[i][0]), or as a task to finish to unlock the page or
 // its tasks (unlock, task_list[i][1]).
@@ -133,10 +205,15 @@ type handbookTaskPage struct {
 // task groups and commander manual pages.
 func loadTaskData() error {
 	var gameset map[string]uint32
+	var activityRows map[uint32]activityConfig
+	var resources map[uint32]taskResourceRow
+	var bagItems map[uint32]struct{}
 	err := gamedata.LoadAll(
 		gamedata.Load("task_data_template", &taskConfigs),
+		gamedata.Load("player_resource", &resources),
+		gamedata.Load("item_data_statistics", &bagItems),
 		gamedata.Load("weekly_task_template", &weeklyTaskConfigs),
-		gamedata.Load("activity_template", &activityConfigs),
+		gamedata.Load("activity_template", &activityRows),
 		gamedata.Load("battlepass_task_group", &battlepassTaskGroups),
 		gamedata.Load("tutorial_handbook_task", &handbookPageConfigs),
 		gamedata.Load("fleet_tech_ship_template", &fleetTechShips),
@@ -155,6 +232,7 @@ func loadTaskData() error {
 	if weeklyBonusTasks, ok = gameset["weekly_bonus_task"]; !ok {
 		return gamedata.Missing("gameset", "weekly_bonus_task")
 	}
+	icons := resourceIcons(resources, bagItems)
 	taskIDsBySubType = map[uint32][]uint32{}
 	for id, config := range taskConfigs {
 		// a task whose award_display isn't a drop list (one is a Lua
@@ -163,10 +241,18 @@ func loadTaskData() error {
 			delete(taskConfigs, id)
 			continue
 		}
+		config.awards = resourceIconAwards(config.awards, icons)
+		config.awards = valentineSignAwards(id, config.awards)
 		config.target = parseTaskTarget(config.TargetID)
 		config.next = gamedata.IDs(config.NextTask)
 		taskConfigs[id] = config
 		taskIDsBySubType[config.SubType] = append(taskIDsBySubType[config.SubType], id)
+	}
+	taskResourceGains = map[uint32]bool{}
+	for _, id := range taskIDsBySubType[taskSubGainResource] {
+		for _, resource := range taskConfigs[id].target.ids {
+			taskResourceGains[resource] = true
+		}
 	}
 	weeklyTaskIDsBySubType = map[uint32][]uint32{}
 	for id, config := range weeklyTaskConfigs {
@@ -178,26 +264,10 @@ func loadTaskData() error {
 		weeklyTaskConfigs[id] = config
 		weeklyTaskIDsBySubType[config.SubType] = append(weeklyTaskIDsBySubType[config.SubType], id)
 	}
-	taskActivities = nil
-	newServerTaskOwners = map[uint32]bool{}
-	for id, config := range activityConfigs {
-		if config.Type == activityTypeNewServerTasks {
-			config.tasks = gamedata.IDs(config.ConfigData)
-			activityConfigs[id] = config
-			for _, task := range config.tasks {
-				newServerTaskOwners[task] = true
-			}
-		}
-		if !taskActivityTypes[config.Type] && config.Type != activityTypeTaskList {
-			continue
-		}
-		config.tasks = gamedata.IDs(config.ConfigData)
-		activityConfigs[id] = config
-		if taskActivityTypes[config.Type] {
-			taskActivities = append(taskActivities, config)
-		}
-	}
-	slices.SortFunc(taskActivities, func(a, b activityConfig) int { return cmp.Compare(a.ID, b.ID) })
+	// the activities are published whole (activitydata.go): a reload from
+	// the back-office swaps them the same way
+	configs, tasks, owners := buildActivityTable(activityRows)
+	publishActivityTable(configs, tasks, owners)
 	indexHandbookTasks()
 	for id, group := range battlepassTaskGroups {
 		for _, chain := range group.TaskGroup {
@@ -207,6 +277,25 @@ func loadTaskData() error {
 		battlepassTaskGroups[id] = group
 	}
 	return nil
+}
+
+// 补丁 74 (2026-12-10): the Valentine's 2026 sign-in tasks of 50401.
+// Their award (908641-908643) is a server-only drop neither the server data
+// nor the client's sharecfg has; award_display shows 100 sweet memories for
+// each day. The wiki's 情人节礼物 page gives the three days 500, 800 and
+// 1500 (每日签到后可获得额外甜蜜回忆), paid here instead.
+var valentineSignMemories = map[uint32]uint32{90309: 500, 90310: 800, 90311: 1500}
+
+const valentineSignItem = 120002 // 甜蜜回忆 (virtual_type 30, link 50400)
+
+// valentineSignAwards is a task's awards, the sign-in day's wiki amount for
+// the three 50401 tasks.
+func valentineSignAwards(id uint32, awards [][]uint32) [][]uint32 {
+	count, ok := valentineSignMemories[id]
+	if !ok {
+		return awards
+	}
+	return [][]uint32{{dropTypeVItem, valentineSignItem, count}}
 }
 
 // indexHandbookTasks builds handbookTaskPages and handbookUnlockTasks.

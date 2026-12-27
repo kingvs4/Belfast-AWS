@@ -2,7 +2,9 @@ package game
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"google.golang.org/protobuf/proto"
@@ -27,6 +29,7 @@ import (
 // act_id; the hours move that activity's end from the period's end (the
 // shops and PT activities stay a week longer: 168)
 type rerunConfig struct {
+	Name      string          `json:"name"`
 	ActID     []uint32        `json:"act_id"`
 	ActTime   json.RawMessage `json:"act_time"`
 	IsSpecial uint32          `json:"is_special"`
@@ -50,15 +53,27 @@ var (
 )
 
 func loadRerunData() error {
-	var err error
-	reruns, err = gamedata.Feature(
-		gamedata.Load("activity_re", &rerunConfigs),
-		gamedata.Load("activity_re_timer", &rerunTimers),
+	var configs map[uint32]rerunConfig
+	var timers map[uint32]rerunTimer
+	on, err := gamedata.Feature(
+		gamedata.Load("activity_re", &configs),
+		gamedata.Load("activity_re_timer", &timers),
 	)
-	if err != nil || !reruns {
+	if err != nil {
 		return err
 	}
-	for id, config := range rerunConfigs {
+	if !on {
+		publishRerunTable(nil, nil, false)
+		return nil
+	}
+	publishRerunTable(buildRerunConfigs(configs), timers, true)
+	return nil
+}
+
+// buildRerunConfigs reads the act_time hours of the activity_re rows just
+// read (it owns them).
+func buildRerunConfigs(configs map[uint32]rerunConfig) map[uint32]rerunConfig {
+	for id, config := range configs {
 		var times [][]int
 		json.Unmarshal(config.ActTime, &times) // "" for the special one
 		config.hours = map[uint32]int{}
@@ -67,36 +82,21 @@ func loadRerunData() error {
 				config.hours[uint32(entry[0])] = entry[1]
 			}
 		}
-		rerunConfigs[id] = config
+		configs[id] = config
 	}
-	return nil
+	return configs
 }
 
 // openRerunTimer is ActivityRemasterProxy:InActTime: the period running at
 // now, 0 when none.
 func openRerunTimer(now time.Time) uint32 {
-	var open uint32
-	for id, timer := range rerunTimers {
-		if timer.Timer.Open(now) && (open == 0 || id < open) {
-			open = id
-		}
-	}
-	return open
+	return activitySnapshot().openRerunTimer(now)
 }
 
 // rerunActivityStops are rerun id's activities picked in period timerID and
 // when each ends: the period's end, moved by its act_time hours.
 func rerunActivityStops(id, timerID uint32) map[uint32]time.Time {
-	config, ok := rerunConfigs[id]
-	timer, okTimer := rerunTimers[timerID]
-	if !ok || !okTimer || timer.Timer.End.IsZero() {
-		return nil
-	}
-	stops := make(map[uint32]time.Time, len(config.ActID))
-	for _, act := range config.ActID {
-		stops[act] = timer.Timer.End.Add(time.Duration(config.hours[act]) * time.Hour)
-	}
-	return stops
+	return activitySnapshot().rerunActivityStops(id, timerID)
 }
 
 // rerunState is SC_11213: the commander's latest pick and its period, and
@@ -126,8 +126,11 @@ func (game *Game) handleRerunActivate(client *connection.Client, req *protobuf.C
 	ctx := context.Background()
 	now := time.Now()
 	id := req.GetActivityReId()
-	config, ok := rerunConfigs[id]
-	timerID := openRerunTimer(now)
+	// one snapshot for the whole pick: the package, its period and the
+	// activities it starts come from the same load
+	data := activitySnapshot()
+	config, ok := data.rerunConfigs[id]
+	timerID := data.openRerunTimer(now)
 	if !ok || timerID == 0 {
 		return client.Send(&protobuf.SC_11215{Result: result(errRefused)})
 	}
@@ -148,10 +151,10 @@ func (game *Game) handleRerunActivate(client *connection.Client, req *protobuf.C
 		if err != nil {
 			return err
 		}
-		start := rerunTimers[timerID].Timer.Start
-		stops := rerunActivityStops(id, timerID)
+		start := data.rerunTimers[timerID].Timer.Start
+		stops := data.rerunActivityStops(id, timerID)
 		for _, act := range config.ActID {
-			activity, ok := activityConfigs[act]
+			activity, ok := data.configs[act]
 			if !ok || !stops[act].After(now) {
 				continue
 			}
@@ -159,10 +162,61 @@ func (game *Game) handleRerunActivate(client *connection.Client, req *protobuf.C
 			// start for these "stop" activities
 			state := newActivityStateAt(activity, start)
 			state.CommanderID = client.CommanderID
+			if activity.Type == activityTypeTaskList {
+				// The rerun restarts its clock, but the commander can still
+				// hold tasks. Use them to select the day saved and pushed.
+				days := taskListDays(activity)
+				open := taskListOpenDays(len(days), state.Data1, now)
+				if state.Data3, err = taskListDisplayDay(ctx, tx.Queries, client.CommanderID, days, open); err != nil {
+					return err
+				}
+			}
+			if pt, ok := ptMark2Config(activity); ok {
+				// Selecting a rerun must keep the PT and claims of an
+				// activity that is already open for this commander globally.
+				if activity.Time.Open(now) {
+					state, err = activityState(ctx, tx.Queries, client.CommanderID, activity)
+					if err != nil {
+						return err
+					}
+				}
+				held, err := tx.GetVirtualItem(ctx, db.GetVirtualItemParams{CommanderID: client.CommanderID, ItemID: pt.PT})
+				if err != nil && !errors.Is(err, sql.ErrNoRows) {
+					return err
+				}
+				state.Data4 = held
+				state.Data1 = max(state.Data1, held)
+			}
 			if err := tx.SaveActivity(ctx, db.SaveActivityParams(state)); err != nil {
 				return err
 			}
-			tx.push(&protobuf.SC_11201{ActivityInfo: activityInfo(activity, state, uint32(stops[act].Unix()), fleets[act])})
+			// a build ticket activity shows the tickets held (activityList, A3)
+			pushed := state
+			if amount, ok, err := buildTicketBalance(ctx, tx.Queries, client.CommanderID, activity); err != nil {
+				return err
+			} else if ok {
+				pushed.Data1 = amount
+			}
+			if data1, data2, ok, err := graftingProjection(ctx, tx.Queries, client.CommanderID, activity); err != nil {
+				return err
+			} else if ok {
+				pushed.Data1, pushed.Data2 = data1, data2
+			}
+			tx.push(&protobuf.SC_11201{ActivityInfo: activityInfo(activity, pushed, uint32(stops[act].Unix()), fleets[act])})
+			// an avatar frame's tasks come after the activity itself (avatarframe.go)
+			if list, err := avatarFrameNewTasks(ctx, tx.Queries, client.CommanderID, activity); err != nil {
+				return err
+			} else if list != nil {
+				tx.push(&protobuf.SC_20203{Info: []*protobuf.ACT_TASK_LIST{list}})
+			}
+			// a task pool's tasks come with the activity (taskpool.go)
+			if activity.Type == activityTypeTaskPool {
+				if added, err := acceptTaskPool(ctx, tx.Queries, client.CommanderID, taskPoolTasks(activity), uint32(now.Unix())); err != nil {
+					return err
+				} else if added != nil {
+					tx.push(added)
+				}
+			}
 		}
 		return nil
 	})

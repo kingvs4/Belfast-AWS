@@ -127,19 +127,52 @@ func (game *Game) handleMedalShop(client *connection.Client, req *protobuf.CS_16
 	return client.Send(reply)
 }
 
-// shopStreetGoods is the general shop's stock (shop_template ids of genre
-// shopping_street and their discount): navalacademy_shoppingstreet_template
-// level 1 sells 10 goods. The server's draw isn't in the client, so this is
-// the captured stock.
-var shopStreetGoods = [][2]uint32{
-	{31132, 90}, {31022, 100}, {31112, 100}, {31111, 80}, {31142, 100},
-	{31122, 100}, {24002, 90}, {31011, 100}, {21029, 100}, {31012, 100},
+const (
+	streetLevel      = 1
+	streetGoodsCount = 10
+)
+
+// streetGoods is the sole source of general shop stock and wire discounts.
+// The table has no draw weights: sample distinct rows uniformly, using sorted
+// IDs so map iteration cannot affect the draw. Server midnight and the shop's
+// level seed a local generator; opening or buying never changes shared stock.
+func streetGoods(now time.Time) [][2]uint32 {
+	var ids []uint32
+	for id, goods := range shopTemplate {
+		if goods.Genre == genreShoppingStreet {
+			ids = append(ids, id)
+		}
+	}
+	slices.Sort(ids)
+	random := rand.New(rand.NewPCG(uint64(startOfDay(now).Unix()), uint64(streetLevel)))
+	random.Shuffle(len(ids), func(i, j int) { ids[i], ids[j] = ids[j], ids[i] })
+	stock := make([][2]uint32, 0, min(streetGoodsCount, len(ids)))
+	for _, id := range ids[:min(streetGoodsCount, len(ids))] {
+		discount := shopTemplate[id].Discount
+		if discount == 0 {
+			// ShoppingCommand multiplies the wire discount by price / 100:
+			// zero would be free, whereas the table's zero means no discount.
+			discount = 100
+		}
+		stock = append(stock, [2]uint32{id, discount})
+	}
+	return stock
+}
+
+// shopStreetGoods preserves the admin board's range interface without keeping
+// a second inventory. It yields a fresh snapshot from the same daily draw.
+func shopStreetGoods(yield func(int, [2]uint32) bool) {
+	for i, goods := range streetGoods(time.Now()) {
+		if !yield(i, goods) {
+			return
+		}
+	}
 }
 
 // handleShopStreet answers GetShopStreetCommand, the general shop: level 1,
 // every item in stock once (buy_count is what's left, 0 once bought since
-// the refresh), no manual refresh. It refreshes at the same hours as the
-// exercise attempts (the captured refresh was the 12:00 one).
+// the refresh), no manual refresh. Purchase counts refill at exercise reset
+// hours; the inventory changes only at server midnight.
 func (game *Game) handleShopStreet(client *connection.Client, req *protobuf.CS_22101) error {
 	now := time.Now()
 	purchases, err := shopPurchases(context.Background(), game.DB.Queries, client.CommanderID, now)
@@ -147,10 +180,10 @@ func (game *Game) handleShopStreet(client *connection.Client, req *protobuf.CS_2
 		return err
 	}
 	street := &protobuf.SHOPPINGSTREET{
-		Lv:            proto.Uint32(1),
+		Lv:            proto.Uint32(streetLevel),
 		NextFlashTime: proto.Uint32(uint32(nextExerciseReset(now).Unix())),
 	}
-	for _, goods := range shopStreetGoods {
+	for _, goods := range streetGoods(now) {
 		left := uint32(0)
 		if purchases[goods[0]] == 0 {
 			left = 1

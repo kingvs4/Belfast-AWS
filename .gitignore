@@ -38,3 +38,12 @@ internal/admin/dist/*
 # Server state the back-office writes into the data dir
 data/*/server/exchange_codes.json
 data/*/server/.*
+
+# Local runtime / backup artifacts (Belfast-AWS)
+*.bak
+*.db
+*.sqlite
+*.sqlite3
+*.log
+bin/
+.cache/

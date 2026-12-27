@@ -82,6 +82,124 @@ func (game *Game) handleMetaPTData(client *connection.Client, req *protobuf.CS_3
 	return client.Send(reply)
 }
 
+// ship_transform.exclusive_item is a character's crystal. The itemid in
+// ship_strengthen_meta describes the Sync Point display instead.
+type metaShipTransform struct {
+	ExclusiveItem [][]uint32 `json:"exclusive_item"`
+	CommonItem    [][]uint32 `json:"common_item"`
+}
+
+var metaShipTransforms map[uint32]metaShipTransform
+
+// grantMetaPTDrops leaves the original ship entries in SC_34004. The client
+// matches them against the new ships in SC_12042, then DropTrans credits a
+// crystal locally for each remaining entry. Only the actual hull gets pushed.
+func (tx *Tx) grantMetaPTDrops(group uint32, drops []*protobuf.DROPINFO) error {
+	first := slices.IndexFunc(drops, func(d *protobuf.DROPINFO) bool { return d.GetType() == dropTypeShip })
+	if first < 0 {
+		return tx.grantDrops(drops)
+	}
+
+	// Use the current dock, including limit-broken templates, not the archive.
+	owned, err := tx.AdminMetaShipTemplates(tx.ctx, tx.commanderID)
+	if err != nil {
+		return err
+	}
+	var template uint32
+	for _, id := range owned {
+		if shipGroup(id) != group {
+			continue
+		}
+		// DISTINCT collapses old copies at the same stage. Different
+		// stages have ambiguous remaining costs.
+		if template != 0 {
+			return errRefused
+		}
+		template = id
+	}
+
+	start := 0
+	for i := first; i < len(drops); i++ {
+		drop := drops[i]
+		if drop.GetType() != dropTypeShip {
+			continue
+		}
+		if drop.GetNumber() != 1 || shipGroup(drop.GetId()) != group {
+			return errRefused
+		}
+		if template == 0 {
+			template = drop.GetId()
+			continue
+		}
+
+		// Grant everything preceding this duplicate, including the first
+		// ship and any bag items, before checking the remaining need.
+		if err := tx.grantDrops(drops[start:i]); err != nil {
+			return err
+		}
+		if err := tx.grantMetaPTCrystal(group, template); err != nil {
+			return err
+		}
+		start = i + 1
+	}
+	return tx.grantDrops(drops[start:])
+}
+
+func metaTransformItem(items [][]uint32) (uint32, uint32, bool) {
+	if len(items) != 1 || len(items[0]) != 3 || items[0][0] != dropTypeItem || items[0][1] == 0 || items[0][2] == 0 {
+		return 0, 0, false
+	}
+	if !storableDrop(dropTypeItem, items[0][1]) {
+		return 0, 0, false
+	}
+	return items[0][1], items[0][2], true
+}
+
+// grantMetaPTCrystal follows MetaCharacter:getSpecialMaterialInfoToMaxStar.
+// A duplicate gives the exclusive crystal while the current ship still needs
+// crystals and the bag is short. Once the ship is full-star or the bag already
+// has enough crystals, the configured common conversion item is given instead.
+func (tx *Tx) grantMetaPTCrystal(group, template uint32) error {
+	transform, ok := metaShipTransforms[group]
+	if !ok {
+		return errRefused
+	}
+	crystal, crystalCount, ok := metaTransformItem(transform.ExclusiveItem)
+	if !ok || crystalCount != 1 {
+		return errRefused
+	}
+	common, commonCount, ok := metaTransformItem(transform.CommonItem)
+	if !ok {
+		return errRefused
+	}
+	var needed uint64
+	seen := make(map[uint32]bool)
+	for template != 0 {
+		row, ok := metaBreakouts[template]
+		if !ok || seen[template] || shipGroup(template) != group || row.Item1 != crystal {
+			return errRefused
+		}
+		seen[template] = true
+		needed += uint64(row.Item1Num)
+		template = row.BreakoutID
+	}
+	bag, err := tx.ListItems(tx.ctx, tx.commanderID)
+	if err != nil {
+		return err
+	}
+	var stock uint64
+	for _, item := range bag {
+		if item.ItemID == crystal {
+			stock = uint64(item.Count)
+			break
+		}
+	}
+	if needed == 0 || stock >= needed {
+		return tx.AddItem(common, commonCount)
+	}
+	return tx.AddItem(crystal, 1)
+}
+
 // handleMetaPTAward answers MetaPTAwardGetCommand (CS_34003, the META Lab's
 // Sync Point ladder "Collect All"): target_pt is the highest step the
 // commander reached (MetaCharacterSynLayer:getOneStepPTAwardLevelAndCount,
@@ -106,6 +224,11 @@ func (game *Game) handleMetaPTAward(client *connection.Client, req *protobuf.CS_
 		level := 0
 		for _, award := range awards {
 			if award.GroupID == group {
+				// ListMetaPtAwards is sorted by target. A gap cannot be
+				// interpreted as a count of consecutive claimed steps.
+				if level >= len(config.Target) || award.Target != config.Target[level] {
+					return errRefused
+				}
 				level++
 			}
 		}
@@ -127,7 +250,10 @@ func (game *Game) handleMetaPTAward(client *connection.Client, req *protobuf.CS_
 			}
 		}
 		reply.DropList = configDrops(config.AwardDisplay[level : last+1])
-		return tx.grantDrops(reply.DropList)
+		if len(reply.DropList) != last-level+1 {
+			return errRefused
+		}
+		return tx.grantMetaPTDrops(group, reply.DropList)
 	})
 	if refused(err) {
 		return client.Send(&protobuf.SC_34004{Result: result(err)})

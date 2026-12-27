@@ -40,43 +40,115 @@ func newServerFixture(t *testing.T) (*Game, db.Commander, time.Time) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if config, open := newServerActivity(commander, now); !open || config.ID != celebrationConfig(t).ID {
+		t.Fatalf("fixture commander is not served the newest new-server event (got %d, open=%v)", config.ID, open)
+	}
 	return &Game{DB: store}, commander, now
 }
 
-// pinNewServerWindow widens activity 8120's window so that both the fixtures'
-// fixed day (2026-11-11) and the machine's real clock fall inside it.
+// celebrationConfig is the new-server event the server prefers: the highest
+// id of type 82 (newServerActivity lets a newer event supersede an older
+// one). Fixtures never name an event id, so they keep working when a newer
+// event is shipped (8135, task 57001-57149, replaced 8120).
+func celebrationConfig(t *testing.T) activityConfig {
+	t.Helper()
+	var newest activityConfig
+	for _, config := range activityConfigs {
+		if config.Type == activityTypeNewServerTasks && config.ID > newest.ID {
+			newest = config
+		}
+	}
+	if newest.ID == 0 {
+		t.Fatal("no new-server activity is configured")
+	}
+	return newest
+}
+
+// pinNewServerWindow keeps the current new-server event open for both the
+// fixtures' fixed day (2026-11-11) and the machine's real clock.
 //
 // Why this exists: the handlers under test (taskList, applyTaskEvents,
-// taskClaim, Game.commit) read time.Now(), while most fixtures pin 2026-11-11
-// and the shipped CN data closes 8120 on 2026-11-18 23:59:59. Run after that
-// date, the activity looks expired and those assertions fail for a reason that
-// has nothing to do with the code under test. This only widens the window
-// inside the test process; no production behaviour and no shipped data change.
+// taskClaim, Game.commit) read time.Now(), while most fixtures pin 2026-11-11.
+// An event with a bounded window (a timer, or a per-commander newuser span of
+// a few weeks) looks expired once the real date moves on, and the assertions
+// fail for a reason that has nothing to do with the code under test.
+//
+// A window that is already "always" needs nothing. Otherwise this widens the
+// timer to 2020-2035 and a newuser span to 100 years, only inside the test
+// process; no production behaviour and no shipped data change.
 //
 // Tests that assert the timer's own behaviour (for example
 // TestNewServerWindowUsesCommanderAndTimer) must NOT call this.
 func pinNewServerWindow(t *testing.T) {
 	t.Helper()
-	original, ok := activityConfigs[8120]
-	if !ok {
-		t.Fatal("activity 8120 is not configured")
+	original := celebrationConfig(t)
+	if original.Time.Always {
+		return
 	}
 	pinned := original
 	pinned.Time = gamedata.Window{
 		Start: time.Date(2020, 1, 1, 0, 0, 0, 0, region.Zone()),
 		End:   time.Date(2035, 1, 1, 0, 0, 0, 0, region.Zone()),
-		NewUser: &gamedata.NewUser{
-			Since: time.Date(2020, 1, 1, 0, 0, 0, 0, region.Zone()),
-			Days:  21,
-		},
 	}
-	activityConfigs[8120] = pinned
-	t.Cleanup(func() { activityConfigs[8120] = original })
+	if user := original.Time.NewUser; user != nil {
+		pinned.Time.NewUser = &gamedata.NewUser{
+			Since:  time.Date(2020, 1, 1, 0, 0, 0, 0, region.Zone()),
+			Offset: user.Offset,
+			Days:   user.Days,
+		}
+		if user.Days > 0 {
+			pinned.Time.NewUser.Days = 36500
+		}
+	}
+	activityConfigs[original.ID] = pinned
+	t.Cleanup(func() { activityConfigs[original.ID] = original })
+}
+
+// limitNewServerWindow gives the current event a timer that ends at end, for
+// tests that need it to expire (an "always" event never does).
+func limitNewServerWindow(t *testing.T, end time.Time) {
+	t.Helper()
+	original := celebrationConfig(t)
+	limited := original
+	limited.Time = gamedata.Window{Start: time.Date(2020, 1, 1, 0, 0, 0, 0, region.Zone()), End: end}
+	activityConfigs[original.ID] = limited
+	t.Cleanup(func() { activityConfigs[original.ID] = original })
+}
+
+// isolatePerCommanderNewServerWindow leaves only the newest new-server event
+// that has a per-commander newuser span, so the span and timer arithmetic can
+// still be asserted now that the newest event is "always".
+func isolatePerCommanderNewServerWindow(t *testing.T) activityConfig {
+	t.Helper()
+	var keep activityConfig
+	for _, config := range activityConfigs {
+		if config.Type == activityTypeNewServerTasks && config.Time.NewUser != nil && config.ID > keep.ID {
+			keep = config
+		}
+	}
+	if keep.ID == 0 {
+		t.Fatal("no new-server activity with a newuser window is configured")
+	}
+	removed := map[uint32]activityConfig{}
+	for id, config := range activityConfigs {
+		if config.Type == activityTypeNewServerTasks && id != keep.ID {
+			removed[id] = config
+		}
+	}
+	for id := range removed {
+		delete(activityConfigs, id)
+	}
+	t.Cleanup(func() {
+		for id, config := range removed {
+			activityConfigs[id] = config
+		}
+	})
+	return keep
 }
 
 func celebrationIDs(t *testing.T) []uint32 {
 	t.Helper()
-	config := activityConfigs[8120]
+	config := celebrationConfig(t)
 	var groups [][]uint32
 	if err := json.Unmarshal(config.ConfigData, &groups); err != nil {
 		t.Fatal(err)
@@ -86,6 +158,23 @@ func celebrationIDs(t *testing.T) []uint32 {
 		ids = append(ids, group...)
 	}
 	return ids
+}
+
+// legacyNewServerFirstTask is the first task of the previous event (8120).
+// The tests below still name tasks by their old ids; nsID maps each one to the
+// task at the same position in the current event, whose layout is identical
+// (same sub types, targets, counts and award_display, ids shifted by a
+// constant).
+const legacyNewServerFirstTask = 56801
+
+func nsID(t *testing.T, legacy uint32) uint32 {
+	t.Helper()
+	ids := celebrationIDs(t)
+	index := int(legacy) - legacyNewServerFirstTask
+	if index < 0 || index >= len(ids) {
+		t.Fatalf("task slot %d is outside the current new-server event (%d tasks)", legacy, len(ids))
+	}
+	return ids[index]
 }
 
 func TestNewServerStarterGetsAllTasks(t *testing.T) {
@@ -119,7 +208,7 @@ func TestNewServerClaimedTaskIsListed(t *testing.T) {
 	if _, err := acceptTasks(ctx, game.DB.Queries, commander.ID, celebrationIDs(t), uint32(now.Unix())); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := game.DB.SubmitTask(ctx, db.SubmitTaskParams{CommanderID: commander.ID, TaskID: 56802, SubmitTime: uint32(now.Unix())}); err != nil {
+	if _, err := game.DB.SubmitTask(ctx, db.SubmitTaskParams{CommanderID: commander.ID, TaskID: nsID(t, 56802), SubmitTime: uint32(now.Unix())}); err != nil {
 		t.Fatal(err)
 	}
 	list, err := taskList(ctx, game.DB.Queries, commander.ID)
@@ -127,7 +216,7 @@ func TestNewServerClaimedTaskIsListed(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, task := range list.Info {
-		if task.GetId() == 56802 && task.GetSubmitTime() == uint32(now.Unix()) {
+		if task.GetId() == nsID(t, 56802) && task.GetSubmitTime() == uint32(now.Unix()) {
 			return
 		}
 	}
@@ -162,7 +251,7 @@ func fixtureCounter(t *testing.T, game *Game, commander, subtype, target, value 
 func TestNewServerIdempotenceAndNoRewards(t *testing.T) {
 	game, player, now := newServerFixture(t)
 	first, err := game.syncNewServerTasks(context.Background(), player.ID, now)
-	if err != nil || first == nil || len(first.Info) != 149 {
+	if err != nil || first == nil || len(first.Info) != len(celebrationIDs(t)) {
 		t.Fatalf("initialization: %v %v", first, err)
 	}
 	second, err := game.syncNewServerTasks(context.Background(), player.ID, now.Add(time.Second))
@@ -181,13 +270,13 @@ func TestNewServerRecoversCountersWithoutDoubleCounting(t *testing.T) {
 	fixtureCounter(t, game, player.ID, TaskSubWin, 0, 2)
 	fixtureCounter(t, game, player.ID, TaskSubDefeatEnemy, 0, 13)
 	fixtureSync(t, game, player.ID, now)
-	for id, want := range map[uint32]uint32{56802: 1, 56910: 1, 56851: 2, 56870: 10} {
+	for id, want := range map[uint32]uint32{nsID(t, 56802): 1, nsID(t, 56910): 1, nsID(t, 56851): 2, nsID(t, 56870): 10} {
 		if got := fixtureTask(t, game, player.ID, id).Progress; got != want {
 			t.Fatalf("task %d = %d, want %d", id, got, want)
 		}
 	}
 	fixtureSync(t, game, player.ID, now.Add(time.Minute))
-	if got := fixtureTask(t, game, player.ID, 56851).Progress; got != 2 {
+	if got := fixtureTask(t, game, player.ID, nsID(t, 56851)).Progress; got != 2 {
 		t.Fatalf("sync double counted wins: %d", got)
 	}
 }
@@ -196,7 +285,7 @@ func TestNewServerDailyRenewalKeepsMilestoneClaims(t *testing.T) {
 	game, player, now := newServerFixture(t)
 	fixtureCounter(t, game, player.ID, TaskSubBuild, 0, 1)
 	fixtureSync(t, game, player.ID, now)
-	for _, id := range []uint32{56802, 56910} {
+	for _, id := range []uint32{nsID(t, 56802), nsID(t, 56910)} {
 		if _, err := game.DB.SubmitTask(context.Background(), db.SubmitTaskParams{
 			CommanderID: player.ID, TaskID: id, SubmitTime: uint32(now.Unix()),
 		}); err != nil {
@@ -204,17 +293,17 @@ func TestNewServerDailyRenewalKeepsMilestoneClaims(t *testing.T) {
 		}
 	}
 	fixtureSync(t, game, player.ID, now.Add(time.Minute))
-	if fixtureTask(t, game, player.ID, 56802).SubmitTime == 0 {
+	if fixtureTask(t, game, player.ID, nsID(t, 56802)).SubmitTime == 0 {
 		t.Fatal("same-day claim reset")
 	}
 	fixtureSync(t, game, player.ID, now.AddDate(0, 0, 1))
-	daily, milestone := fixtureTask(t, game, player.ID, 56802), fixtureTask(t, game, player.ID, 56910)
+	daily, milestone := fixtureTask(t, game, player.ID, nsID(t, 56802)), fixtureTask(t, game, player.ID, nsID(t, 56910))
 	if daily.Progress != 0 || daily.SubmitTime != 0 || milestone.SubmitTime != uint32(now.Unix()) {
 		t.Fatalf("daily %v milestone %v", daily, milestone)
 	}
 	fixtureCounter(t, game, player.ID, TaskSubBuild, 0, 2)
 	fixtureSync(t, game, player.ID, now.AddDate(0, 0, 1).Add(time.Minute))
-	if fixtureTask(t, game, player.ID, 56802).Progress != 1 {
+	if fixtureTask(t, game, player.ID, nsID(t, 56802)).Progress != 1 {
 		t.Fatal("next day's build was not counted")
 	}
 }
@@ -223,7 +312,7 @@ func TestNewServerOlderUnknownDayDoesNotGuessDailyHistory(t *testing.T) {
 	game, player, now := newServerFixture(t)
 	fixtureCounter(t, game, player.ID, TaskSubBuild, 0, 10)
 	fixtureSync(t, game, player.ID, now.AddDate(0, 0, 1))
-	if fixtureTask(t, game, player.ID, 56802).Progress != 0 || fixtureTask(t, game, player.ID, 56910).Progress != 1 {
+	if fixtureTask(t, game, player.ID, nsID(t, 56802)).Progress != 0 || fixtureTask(t, game, player.ID, nsID(t, 56910)).Progress != 1 {
 		t.Fatal("ambiguous daily history credited or milestone history lost")
 	}
 }
@@ -231,11 +320,11 @@ func TestNewServerOlderUnknownDayDoesNotGuessDailyHistory(t *testing.T) {
 func TestNewServerPreservesAuthoritativeProgress(t *testing.T) {
 	game, player, now := newServerFixture(t)
 	fixtureSync(t, game, player.ID, now)
-	if err := game.DB.SetTaskProgress(context.Background(), db.SetTaskProgressParams{CommanderID: player.ID, TaskID: 56803, Progress: 1}); err != nil {
+	if err := game.DB.SetTaskProgress(context.Background(), db.SetTaskProgressParams{CommanderID: player.ID, TaskID: nsID(t, 56803), Progress: 1}); err != nil {
 		t.Fatal(err)
 	}
 	fixtureSync(t, game, player.ID, now.Add(time.Minute))
-	if fixtureTask(t, game, player.ID, 56803).Progress != 1 {
+	if fixtureTask(t, game, player.ID, nsID(t, 56803)).Progress != 1 {
 		t.Fatal("stored daily progress was reset")
 	}
 }
@@ -253,7 +342,7 @@ func TestNewServerShipAndChapterState(t *testing.T) {
 		t.Fatal(err)
 	}
 	fixtureSync(t, game, player.ID, now)
-	for id, want := range map[uint32]uint32{56920: 1, 56921: 2, 56922: 2, 56808: 1, 56809: 0} {
+	for id, want := range map[uint32]uint32{nsID(t, 56920): 1, nsID(t, 56921): 2, nsID(t, 56922): 2, nsID(t, 56808): 1, nsID(t, 56809): 0} {
 		if fixtureTask(t, game, player.ID, id).Progress != want {
 			t.Fatalf("wrong state-derived task %d", id)
 		}
@@ -266,7 +355,7 @@ func TestNewServerClockRollbackAndMalformedBaselineFailClosed(t *testing.T) {
 	if _, err := game.syncNewServerTasks(context.Background(), player.ID, now); err == nil {
 		t.Fatal("clock rollback was accepted")
 	}
-	if err := game.DB.SaveNewServerDay(context.Background(), player.ID, 8120, db.NewServerDay{Day: "2026-11-11", Baseline: "null"}); err != nil {
+	if err := game.DB.SaveNewServerDay(context.Background(), player.ID, celebrationConfig(t).ID, db.NewServerDay{Day: "2026-11-11", Baseline: "null"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := game.syncNewServerTasks(context.Background(), player.ID, now); err == nil {
@@ -277,13 +366,14 @@ func TestNewServerClockRollbackAndMalformedBaselineFailClosed(t *testing.T) {
 func TestNewServerExpiryDoesNotResetAndCannotClaim(t *testing.T) {
 	game, player, now := newServerFixture(t)
 	fixtureSync(t, game, player.ID, now)
-	before := fixtureTask(t, game, player.ID, 56802)
+	before := fixtureTask(t, game, player.ID, nsID(t, 56802))
+	limitNewServerWindow(t, now.AddDate(0, 0, 7))
 	expired := now.AddDate(1, 0, 0)
 	changed, err := game.syncNewServerTasks(context.Background(), player.ID, expired)
-	if err != nil || changed != nil || fixtureTask(t, game, player.ID, 56802) != before {
+	if err != nil || changed != nil || fixtureTask(t, game, player.ID, nsID(t, 56802)) != before {
 		t.Fatal("expired activity changed tasks")
 	}
-	allowed, err := newServerTaskAllowed(context.Background(), game.DB.Queries, player.ID, 56802, expired)
+	allowed, err := newServerTaskAllowed(context.Background(), game.DB.Queries, player.ID, nsID(t, 56802), expired)
 	if err != nil || allowed {
 		t.Fatal("expired celebration claim allowed")
 	}
@@ -303,7 +393,7 @@ func TestNewServerSeparateCommandersAndUnrelatedTask(t *testing.T) {
 	fixtureCounter(t, game, player.ID, TaskSubBuild, 0, 1)
 	fixtureSync(t, game, player.ID, now)
 	fixtureSync(t, game, other.ID, now)
-	if fixtureTask(t, game, other.ID, 56802).Progress != 0 || fixtureTask(t, game, player.ID, 1).Progress != 7 {
+	if fixtureTask(t, game, other.ID, nsID(t, 56802)).Progress != 0 || fixtureTask(t, game, player.ID, 1).Progress != 7 {
 		t.Fatal("other character or unrelated task changed")
 	}
 }
@@ -326,8 +416,8 @@ func TestNewServerEventsCoverTaskSubtypes(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	for id, want := range map[uint32]uint32{56801: 3, 56802: 1, 56803: 1, 56804: 1, 56805: 1, 56806: 1,
-		56807: 1, 56850: 1, 56870: 10, 56890: 1, 56930: 1, 56829: 1, 56940: 1} {
+	for id, want := range map[uint32]uint32{nsID(t, 56801): 3, nsID(t, 56802): 1, nsID(t, 56803): 1, nsID(t, 56804): 1, nsID(t, 56805): 1, nsID(t, 56806): 1,
+		nsID(t, 56807): 1, nsID(t, 56850): 1, nsID(t, 56870): 10, nsID(t, 56890): 1, nsID(t, 56930): 1, nsID(t, 56829): 1, nsID(t, 56940): 1} {
 		if got := fixtureTask(t, game, player.ID, id).Progress; got != want {
 			t.Fatalf("event task %d=%d, want %d", id, got, want)
 		}
@@ -338,7 +428,7 @@ func TestNewServerStaleConcurrentClaimCannotPayTwice(t *testing.T) {
 	game, player, now := newServerClaimFixture(t)
 	fixtureCounter(t, game, player.ID, TaskSubBuild, 0, 1)
 	fixtureSync(t, game, player.ID, now)
-	claim, ok, err := game.taskClaim(context.Background(), player.ID, 56802)
+	claim, ok, err := game.taskClaim(context.Background(), player.ID, nsID(t, 56802))
 	if err != nil || !ok {
 		t.Fatalf("claim unavailable: %v", err)
 	}
@@ -359,7 +449,8 @@ func TestNewServerStaleConcurrentClaimCannotPayTwice(t *testing.T) {
 
 func TestNewServerWindowUsesCommanderAndTimer(t *testing.T) {
 	_, player, now := newServerFixture(t)
-	if config, open := newServerActivity(player, now); !open || config.ID != 8120 {
+	isolatePerCommanderNewServerWindow(t)
+	if config, open := newServerActivity(player, now); !open || config.Time.NewUser == nil {
 		t.Fatal("eligible commander missing active event")
 	}
 	player.RegisteredAt = now.AddDate(0, 0, -22).Unix()
@@ -396,13 +487,13 @@ func TestNewServerRealLessonHandlerCountsOnlySuccess(t *testing.T) {
 	if err := game.handleStartLesson(client, req); err != nil {
 		t.Fatal(err)
 	}
-	if fixtureTask(t, game, player.ID, 56890).Progress != 1 {
+	if fixtureTask(t, game, player.ID, nsID(t, 56890)).Progress != 1 {
 		t.Fatal("successful lesson did not count")
 	}
 	if err := game.handleStartLesson(client, req); err != nil {
 		t.Fatal(err)
 	}
-	if fixtureTask(t, game, player.ID, 56891).Progress != 1 {
+	if fixtureTask(t, game, player.ID, nsID(t, 56891)).Progress != 1 {
 		t.Fatal("refused repeated lesson counted")
 	}
 }
@@ -426,13 +517,13 @@ func TestNewServerRealCatHandlerCountsOnlySuccess(t *testing.T) {
 	if err := game.handleTrainMeowfficerBox(client, &protobuf.CS_25002{Boxid: proto.Uint32(1)}); err != nil {
 		t.Fatal(err)
 	}
-	if fixtureTask(t, game, player.ID, 56930).Progress != 1 {
+	if fixtureTask(t, game, player.ID, nsID(t, 56930)).Progress != 1 {
 		t.Fatal("successful cat training did not count")
 	}
 	if err := game.handleTrainMeowfficerBox(client, &protobuf.CS_25002{Boxid: proto.Uint32(1)}); err != nil {
 		t.Fatal(err)
 	}
-	if fixtureTask(t, game, player.ID, 56931).Progress != 1 {
+	if fixtureTask(t, game, player.ID, nsID(t, 56931)).Progress != 1 {
 		t.Fatal("refused cat training counted")
 	}
 }
@@ -441,14 +532,14 @@ func TestNewServerRenewedGenerationRejectsStaleClaim(t *testing.T) {
 	game, player, now := newServerClaimFixture(t)
 	fixtureCounter(t, game, player.ID, TaskSubBuild, 0, 1)
 	fixtureSync(t, game, player.ID, now)
-	claim, ok, err := game.taskClaim(context.Background(), player.ID, 56802)
+	claim, ok, err := game.taskClaim(context.Background(), player.ID, nsID(t, 56802))
 	if err != nil || !ok {
 		t.Fatalf("initial claim unavailable: %v", err)
 	}
-	if err := game.DB.RenewNewServerTask(context.Background(), player.ID, 56802, claim.task.AcceptTime+86400); err != nil {
+	if err := game.DB.RenewNewServerTask(context.Background(), player.ID, nsID(t, 56802), claim.task.AcceptTime+86400); err != nil {
 		t.Fatal(err)
 	}
-	if err := game.DB.SetTaskProgress(context.Background(), db.SetTaskProgressParams{CommanderID: player.ID, TaskID: 56802, Progress: 1}); err != nil {
+	if err := game.DB.SetTaskProgress(context.Background(), db.SetTaskProgressParams{CommanderID: player.ID, TaskID: nsID(t, 56802), Progress: 1}); err != nil {
 		t.Fatal(err)
 	}
 	awards, err := game.claimTasks(context.Background(), &connection.Client{CommanderID: player.ID}, []taskClaimed{claim}, nil)
@@ -468,7 +559,7 @@ func TestNewServerConcurrentClaimsPayOnce(t *testing.T) {
 	game, player, now := newServerClaimFixture(t)
 	fixtureCounter(t, game, player.ID, TaskSubBuild, 0, 1)
 	fixtureSync(t, game, player.ID, now)
-	claim, ok, err := game.taskClaim(context.Background(), player.ID, 56802)
+	claim, ok, err := game.taskClaim(context.Background(), player.ID, nsID(t, 56802))
 	if err != nil || !ok {
 		t.Fatalf("claim unavailable: %v", err)
 	}

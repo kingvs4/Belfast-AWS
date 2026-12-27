@@ -258,6 +258,7 @@ func (game *Game) handleActiveWorldBoss(client *connection.Client, req *protobuf
 					return ErrNotEnough
 				}
 				boss.SummonPt -= worldBossCurrent.consume
+				tx.event(TaskEvent{SubType: taskSubCurrentBeacon, TaskID: currentBeaconAnalysisTask, Count: 1})
 			case archivedWorldBoss(template) && template == boss.ArchivesID:
 				if boss.SummonPtOld < worldBossPast.consume {
 					return ErrNotEnough

@@ -1,6 +1,7 @@
 package gamedata
 
 import (
+	"bytes"
 	"encoding/json"
 	"strconv"
 	"strings"
@@ -59,15 +60,25 @@ type Window struct {
 	Always     bool
 	Start, End time.Time // zero without a timer
 	NewUser    *NewUser
+	// Raw is the field as the table has it, compact: what the back-office
+	// shows as the rule of a window and keeps to restore it
+	Raw string
 }
 
 // NewUser is a window's ["newuser", offset days, days, [[y,m,d],[h,m,s]]]
 // part (or ["newuser", [[y,m,d],[h,m,s]]]): the activity runs for each
 // commander registered since Since, Days days long. Activity:getStartTime
 // (model/vo/activity.lua) reads it back as ACTIVITYINFO.stop_time - Days.
+//
+// 补丁 44 (2026-12-08): ["olduser", [[y,m,d],[h,m,s]]] is the same part for
+// the other side: the activity runs for the commanders registered BEFORE
+// Since, over the window's timer (Old). The client reads no "olduser" (its
+// getStartTime takes the timer's start for it); that registered-before is
+// what the word says, no official source was found.
 type NewUser struct {
 	Since        time.Time
 	Offset, Days int
+	Old          bool
 }
 
 // parseNewUser reads a ["newuser", offset, days, since] or
@@ -75,10 +86,13 @@ type NewUser struct {
 func parseNewUser(raw json.RawMessage) (NewUser, bool) {
 	var parts []json.RawMessage
 	var label string
-	if json.Unmarshal(raw, &parts) != nil || len(parts) < 2 || json.Unmarshal(parts[0], &label) != nil || label != "newuser" {
+	if json.Unmarshal(raw, &parts) != nil || len(parts) < 2 || json.Unmarshal(parts[0], &label) != nil || (label != "newuser" && label != "olduser") {
 		return NewUser{}, false
 	}
 	var newUser NewUser
+	if label == "olduser" {
+		newUser.Old = true
+	}
 	if len(parts) >= 4 && (json.Unmarshal(parts[1], &newUser.Offset) != nil || json.Unmarshal(parts[2], &newUser.Days) != nil) {
 		return NewUser{}, false
 	}
@@ -92,6 +106,12 @@ func parseNewUser(raw json.RawMessage) (NewUser, bool) {
 // up to timerEnd when the window gives no length; ok is false for a
 // commander registered before Since.
 func (newUser NewUser) Span(registered, timerEnd time.Time) (start, end time.Time, ok bool) {
+	if newUser.Old {
+		if !registered.Before(newUser.Since) {
+			return time.Time{}, time.Time{}, false
+		}
+		return newUser.Since, timerEnd, true
+	}
 	if registered.Before(newUser.Since) {
 		return time.Time{}, time.Time{}, false
 	}
@@ -107,21 +127,33 @@ func (newUser NewUser) Span(registered, timerEnd time.Time) (start, end time.Tim
 // UnmarshalJSON implements json.Unmarshaler; it never fails, so a row is
 // never skipped for its window.
 func (window *Window) UnmarshalJSON(raw []byte) error {
+	window.decode(raw)
+	var compact bytes.Buffer
+	if json.Compact(&compact, raw) == nil {
+		window.Raw = compact.String()
+	} else {
+		window.Raw = string(raw)
+	}
+	return nil
+}
+
+// decode reads the window's rule.
+func (window *Window) decode(raw []byte) {
 	*window = Window{}
 	var always string
 	if json.Unmarshal(raw, &always) == nil {
 		window.Always = always == "always"
-		return nil
+		return
 	}
 	var timer []json.RawMessage
 	if json.Unmarshal(raw, &timer) != nil {
-		return nil
+		return
 	}
 	if len(timer) == 2 {
 		if newUser, ok := parseNewUser(timer[0]); ok {
-			window.UnmarshalJSON(timer[1])
+			window.decode(timer[1])
 			window.NewUser = &newUser
-			return nil
+			return
 		}
 	}
 	var label string
@@ -129,14 +161,13 @@ func (window *Window) UnmarshalJSON(raw []byte) error {
 		timer = timer[1:]
 	}
 	if len(timer) < 2 {
-		return nil
+		return
 	}
 	start, okStart := clock(timer[0])
 	end, okEnd := clock(timer[1])
 	if okStart && okEnd {
 		window.Start, window.End = start, end
 	}
-	return nil
 }
 
 // clock reads a [[y,m,d],[h,m,s]] time.

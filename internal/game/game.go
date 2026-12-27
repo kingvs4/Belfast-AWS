@@ -359,6 +359,14 @@ func (game *Game) Register() {
 	packets.Handle(game.handleCheatBarOperate)
 	packets.Handle(game.handleCheatBarReconnect)
 	packets.Handle(game.handleCheatBarCancelDelegate)
+	// requests the client sends that had no handler (night shift)
+	packets.Handle(game.handleRecordPermanentProgress)
+	packets.Handle(game.handleGuildCancelTech)
+	packets.Handle(game.handleOtherWorldBosses)
+	packets.Handle(game.handleIslandSendRoleDress)
+	packets.Handle(game.handleStartToLearn)
+	packets.Handle(game.handleEndToLearn)
+	packets.Handle(game.handleEndSoloGame)
 	// coloring activity
 	packets.Handle(game.handleColoringFetch)
 	packets.Handle(game.handleColoringCell)
@@ -754,7 +762,7 @@ var loginBurst = []loginPush{
 	// ActivityRemasterProxy: the Capsule Reruns picked, in the regions that
 	// have them
 	func(game *Game, l *login) (proto.Message, error) {
-		if !reruns {
+		if !activitySnapshot().reruns {
 			return nil, nil
 		}
 		return rerunState(l.ctx, l.queries, l.commander.ID)
@@ -793,6 +801,13 @@ func (game *Game) handleLoadPlayerData(client *connection.Client, req *protobuf.
 		if _, err := syncResearchRewardStateTasks(ctx, q, commander.ID); err != nil {
 			return err
 		}
+		if _, err := syncTaskPoolTasks(ctx, q, commander.ID, now); err != nil {
+			return err
+		}
+		// the running vote stages' ticket tasks (activityvote.go, 补丁 83)
+		if _, err := syncVoteTasks(ctx, q, commander.ID, now); err != nil {
+			return err
+		}
 		return recoverFirstCatTutorial(ctx, q, commander.ID, now.Unix())
 	}); err != nil {
 		return err
@@ -803,6 +818,10 @@ func (game *Game) handleLoadPlayerData(client *connection.Client, req *protobuf.
 		game.setSecondaryUnlocked(commander.ID, false)
 	}
 	if err := expireSkins(ctx, game.DB, commander.ID, now); err != nil {
+		return err
+	}
+	// the ships an ended NPC collection event lent (activitynpc.go)
+	if _, err := game.expireLentShips(ctx, commander.ID, now); err != nil {
 		return err
 	}
 	// the research ships' opening tasks first: syncTechPoints brings them

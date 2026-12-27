@@ -34,23 +34,27 @@ func (game *Game) connect(ctx context.Context, client *connection.Client) error 
 		game.online.clients = make(map[uint32]*connection.Client)
 	}
 	known := game.online.clients[id] == client
-	game.online.clients[id] = client
 	game.online.mu.Unlock()
 	if known {
 		return nil
 	}
-	// A reconnect does not resume a client battle scene. Discard only pending
-	// battle receipts; already-spent assist attempts, damage, rewards and the
-	// chapter's saved fleets remain untouched. No refund or reward on disconnect.
+	// A reconnect starts without pending battle receipts.
 	if err := game.DB.InTx(ctx, func(q *db.Queries) error {
-		if err := q.DeleteCampaignBattleBeginning(ctx, id); err != nil { return err }
-		return q.ClearPendingWorldBossAssists(ctx, id)
-	}); err != nil { return err }
-	game.Live.Publish(live.Event{Kind: live.Online})
-	client.OnClose(func() { game.disconnect(client, id) })
-	if err := game.DB.SetLastOnline(ctx, db.SetLastOnlineParams{LastOnline: time.Now().Unix(), ID: id}); err != nil {
+		if err := q.DeleteCampaignBattleBeginning(ctx, id); err != nil {
+			return err
+		}
+		if err := q.ClearPendingWorldBossAssists(ctx, id); err != nil {
+			return err
+		}
+		return q.SetLastOnline(ctx, db.SetLastOnlineParams{LastOnline: time.Now().Unix(), ID: id})
+	}); err != nil {
 		return err
 	}
+	game.online.mu.Lock()
+	game.online.clients[id] = client
+	game.online.mu.Unlock()
+	client.OnClose(func() { game.disconnect(client, id) })
+	game.Live.Publish(live.Event{Kind: live.Online})
 	return game.tellFriends(ctx, client, id)
 }
 

@@ -331,7 +331,7 @@ func (game *Game) ActivityBosses(ctx context.Context, now time.Time) ([]Activity
 		return nil, err
 	}
 	var bosses []ActivityBoss
-	for _, config := range activityConfigs {
+	for _, config := range activitySnapshot().configs {
 		open := config.Time.Open(now)
 		if !open && !stored[config.ID] {
 			continue

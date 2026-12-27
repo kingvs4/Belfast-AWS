@@ -25,8 +25,8 @@ import (
 // job, and drawn again every island_shiporder_refresh_cd.
 //
 // GUESSES: what a job or offer asks for and brings (orderCost: items worth
-// the island_order_price Development Funds of the island's level, both
-// ways), how long it sails (that worth in seconds times
+// the island_order_price Development Funds of the island's level, capped
+// for loads only), how long it sails (that worth in seconds times
 // order_ship_time_coefficient, from half an hour to four hours), and that a
 // new job is there at once.
 
@@ -66,7 +66,9 @@ func (state *islandState) shipOrderValue() (value, level uint32) {
 // newShipGoods draws a job's loads and reward.
 func (state *islandState) newShipGoods() (cost, reward []*protobuf.PB_ISLAND_ITEM) {
 	value, level := state.shipOrderValue()
-	cost = state.orderCost(value, level)
+	demand := orderDemandLevel(level)
+	_, loadValue := orderAward(demand, islandTendencyCommon, false)
+	cost = state.orderCost(max(loadValue, 1), demand)
 	for range 3 {
 		reward = state.orderCost(value, level)
 		if !slices.ContainsFunc(reward, func(item *protobuf.PB_ISLAND_ITEM) bool {

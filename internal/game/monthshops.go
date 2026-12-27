@@ -196,9 +196,22 @@ func (tx *Tx) buyMonthShopGoods(shopType, id, count uint32, now time.Time) ([]*p
 		return drops, nil
 	}
 	if shopType == monthShopCore {
-		tx.event(TaskEvent{SubType: 152, Count: count})
+		tx.event(TaskEvent{SubType: taskSubCoreShopPurchase, Target: goods.CommodityID, TargetType: goods.CommodityType, Count: count})
 	}
 	return drops, tx.AddMonthShopPurchase(tx.ctx, db.AddMonthShopPurchaseParams{CommanderID: tx.commanderID, GoodsID: id, Month: month, Count: count})
+}
+
+const taskSubCoreShopPurchase = 152
+
+// coreShopTargetMatches keeps the configured commodity type and ID together.
+func coreShopTargetMatches(raw json.RawMessage, target taskTarget, event TaskEvent) bool {
+	var commodities [][]uint32
+	if json.Unmarshal(raw, &commodities) == nil && len(commodities) > 0 {
+		return slices.ContainsFunc(commodities, func(commodity []uint32) bool {
+			return len(commodity) == 2 && commodity[0] == event.TargetType && commodity[1] == event.Target
+		})
+	}
+	return target.matches(event.Target)
 }
 
 // monthShopGoodsLeft is how many more of a goods can be bought
