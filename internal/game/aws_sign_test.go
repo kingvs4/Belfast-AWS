@@ -62,7 +62,7 @@ func TestManualSignThreeDays(t *testing.T) {
 	client := &connection.Client{CommanderID: player.ID}
 	id := uint32(msActivity)
 
-	msStart(t, id, 0) // day 1
+	msStart(t, id, 0)            // day 1
 	msOp(game, client, id, 2, 1) // nothing signed yet
 	msOp(game, client, id, 1)
 	msOp(game, client, id, 1) // once
@@ -84,8 +84,8 @@ func TestManualSignThreeDays(t *testing.T) {
 	msStart(t, id, 1) // day 2
 	msOp(game, client, id, 1)
 	msOp(game, client, id, 2, 2)
-	if got := msItem(t, game, player.ID, 54051); got != 1 {
-		t.Fatalf("drop 2: 54051 %d", got)
+	if msItem(t, game, player.ID, 54051) != 0 || mysteryInventory(t, game, player.ID, 54051) != 1 {
+		t.Fatal("day 2 must give one T3 blueprint")
 	}
 
 	msStart(t, id, 2) // day 3
@@ -118,7 +118,7 @@ func TestManualSignCatchUpTakesSeveralAtOnce(t *testing.T) {
 	msStart(t, id, 2)
 	msOp(game, client, id, 1)
 	msOp(game, client, id, 2, 1, 2, 3) // three signed days, three drops at once
-	if msItem(t, game, player.ID, 54016) != 5 || msItem(t, game, player.ID, 54051) != 1 || msItem(t, game, player.ID, 54006) != 3 {
+	if msItem(t, game, player.ID, 54016) != 5 || msItem(t, game, player.ID, 54051) != 0 || mysteryInventory(t, game, player.ID, 54051) != 1 || msItem(t, game, player.ID, 54006) != 3 {
 		t.Fatal("the three drops were not all given")
 	}
 }

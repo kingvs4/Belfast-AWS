@@ -597,37 +597,29 @@ func (game *Game) SetDisplayMedals(ctx context.Context, commanderID uint32, ids 
 	})
 }
 
-// --- frames and wallpapers
+// --- frames, wallpapers and battle UI themes
 
-// The kinds of cosmetics the Archives grant and remove: the icon frames,
-// chat frames and port wallpapers (their drop types).
+// Drop types for cosmetics managed in the Archives.
 const (
 	ArchiveIconFrame = dropTypeIconFrame
 	ArchiveChatFrame = dropTypeChatFrame
 	ArchiveCover     = dropTypeCover
+	ArchiveCombatUI  = dropTypeCombatUI
 )
 
-// ArchiveFrame is a frame or wallpaper the commander owns.
+// ArchiveFrame is a cosmetic the commander owns.
 type ArchiveFrame struct {
 	Type uint32 `json:"type"`
 	ID   uint32 `json:"id"`
 	Worn bool   `json:"worn"`
 }
 
-func attireTable(kind uint32) map[uint32]struct{} {
-	switch kind {
-	case dropTypeIconFrame:
-		return iconFrames
-	case dropTypeChatFrame:
-		return chatFrames
-	case dropTypeCover:
-		return covers
-	}
-	return nil
+// The client owns built-in themes without any grant (CombatUIStyle.isOwned).
+func unlockableCombatUI(id uint32) bool {
+	return id != defaultAppearance && combatUIs[id].IsUnlock != 0
 }
 
-// ArchiveFrameCatalog is every icon frame, chat frame and wallpaper id
-// there is (the default 0 aside), by kind.
+// ArchiveFrameCatalog lists grantable cosmetics by drop type.
 func ArchiveFrameCatalog() map[uint32][]uint32 {
 	catalog := map[uint32][]uint32{}
 	for _, kind := range []uint32{dropTypeIconFrame, dropTypeChatFrame, dropTypeCover} {
@@ -638,14 +630,28 @@ func ArchiveFrameCatalog() map[uint32][]uint32 {
 		}
 		slices.Sort(catalog[kind])
 	}
+	for id := range combatUIs {
+		if unlockableCombatUI(id) {
+			catalog[ArchiveCombatUI] = append(catalog[ArchiveCombatUI], id)
+		}
+	}
+	slices.Sort(catalog[ArchiveCombatUI])
 	return catalog
 }
 
-// AdminArchiveFrames lists the frames and wallpapers owned, those worn
-// marked.
+func archiveSelection(look db.CommanderAppearance) map[uint32]uint32 {
+	return map[uint32]uint32{
+		ArchiveIconFrame: look.IconFrame,
+		ArchiveChatFrame: look.ChatFrame,
+		ArchiveCover:     look.Cover,
+		ArchiveCombatUI:  look.BattleUi,
+	}
+}
+
+// AdminArchiveFrames lists granted cosmetics and marks the ones worn.
 func (game *Game) AdminArchiveFrames(ctx context.Context, commanderID uint32) ([]ArchiveFrame, error) {
 	q := game.DB.Queries
-	rows, err := q.ListAttireFrames(ctx, commanderID)
+	rows, err := activeAttireFrames(ctx, q, commanderID)
 	if err != nil {
 		return nil, err
 	}
@@ -653,10 +659,14 @@ func (game *Game) AdminArchiveFrames(ctx context.Context, commanderID uint32) ([
 	if err != nil {
 		return nil, err
 	}
-	worn := map[uint32]uint32{dropTypeIconFrame: shown.IconFrame, dropTypeChatFrame: shown.ChatFrame, dropTypeCover: shown.Cover}
+	worn := archiveSelection(shown)
 	list := []ArchiveFrame{}
 	for _, row := range rows {
-		if attireTable(row.DropType) == nil {
+		if row.DropType == ArchiveCombatUI {
+			if !unlockableCombatUI(row.FrameID) {
+				continue
+			}
+		} else if attireTable(row.DropType) == nil {
 			continue
 		}
 		list = append(list, ArchiveFrame{Type: row.DropType, ID: row.FrameID, Worn: worn[row.DropType] == row.FrameID})
@@ -665,6 +675,12 @@ func (game *Game) AdminArchiveFrames(ctx context.Context, commanderID uint32) ([
 }
 
 func knownAttire(kind, id uint32) error {
+	if kind == ArchiveCombatUI {
+		if id != defaultAppearance && !unlockableCombatUI(id) {
+			return adminRefused("battle UI %d cannot be unlocked", id)
+		}
+		return nil
+	}
 	table := attireTable(kind)
 	if table == nil {
 		return adminRefused("drop type %d isn't a frame or wallpaper", kind)
@@ -675,8 +691,7 @@ func knownAttire(kind, id uint32) error {
 	return nil
 }
 
-// AddArchiveFrame gives the commander a frame or wallpaper for good, as its
-// drop does (addAttireFrame).
+// AddArchiveFrame uses the same duration and renewal rules as a drop.
 func (game *Game) AddArchiveFrame(ctx context.Context, commanderID, kind, id uint32) (bool, error) {
 	if err := knownAttire(kind, id); err != nil {
 		return false, err
@@ -689,19 +704,7 @@ func (game *Game) AddArchiveFrame(ctx context.Context, commanderID, kind, id uin
 	})
 }
 
-// wearAttire sets the frame or wallpaper worn.
-func (tx *Tx) wearAttire(kind, id uint32) error {
-	switch kind {
-	case dropTypeIconFrame:
-		return tx.SetIconFrame(tx.ctx, db.SetIconFrameParams{CommanderID: tx.commanderID, IconFrame: id})
-	case dropTypeChatFrame:
-		return tx.SetChatFrame(tx.ctx, db.SetChatFrameParams{CommanderID: tx.commanderID, ChatFrame: id})
-	}
-	return tx.SetCover(tx.ctx, db.SetCoverParams{CommanderID: tx.commanderID, Cover: id})
-}
-
-// RemoveArchiveFrame takes a frame or wallpaper back; one worn goes back to
-// the default.
+// RemoveArchiveFrame restores the default when revoking a worn cosmetic.
 func (game *Game) RemoveArchiveFrame(ctx context.Context, commanderID, kind, id uint32) (bool, error) {
 	if err := knownAttire(kind, id); err != nil {
 		return false, err
@@ -714,20 +717,18 @@ func (game *Game) RemoveArchiveFrame(ctx context.Context, commanderID, kind, id 
 		if removed == 0 {
 			return AdminError{Msg: "the commander doesn't own it"}
 		}
-		shown, err := appearance(ctx, tx.Queries, commanderID)
+		shown, err := storedAppearance(ctx, tx.Queries, commanderID)
 		if err != nil {
 			return err
 		}
-		worn := map[uint32]uint32{dropTypeIconFrame: shown.IconFrame, dropTypeChatFrame: shown.ChatFrame, dropTypeCover: shown.Cover}
-		if worn[kind] == id {
+		if archiveSelection(shown)[kind] == id {
 			return tx.wearAttire(kind, defaultAppearance)
 		}
 		return nil
 	})
 }
 
-// WearArchiveFrame sets the frame or wallpaper worn, one the commander
-// owns (CS_11005, CS_11030), 0 the default.
+// WearArchiveFrame selects an owned cosmetic or the default (0).
 func (game *Game) WearArchiveFrame(ctx context.Context, commanderID, kind, id uint32) (bool, error) {
 	if err := knownAttire(kind, id); err != nil {
 		return false, err

@@ -619,7 +619,7 @@ func (tx *Tx) endChapterAuto(now time.Time) (*protobuf.SC_13015, error) {
 	if err := tx.DeleteChapterAutoBattles(tx.ctx, tx.commanderID); err != nil {
 		return nil, err
 	}
-	if err := tx.grantDrops(reply.DropList); err != nil {
+	if reply.DropList, err = tx.grantDropsForReply(reply.DropList, now); err != nil {
 		return nil, err
 	}
 	return reply, tx.addFlatClassProficiency(classExp, now)

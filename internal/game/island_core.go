@@ -135,8 +135,8 @@ var (
 		// GUESS: the official server opens the island's systems (the main
 		// screen's buttons, island_main_btns ability_id), scenes and
 		// production sites as the story goes, by rules no client table
-		// holds (no reward lists those abilities); belfast opens every one
-		// from the start: the buttons' abilities and the
+		// holds. Except for unlocks assigned to technology rewards, give
+		// the buttons' abilities and the
 		// island_ability_template rows of IslandAblityAgency.TYPE_SYSTEM
 		// (but the event ones, effect 990000+), TYPE_PLACE, TYPE_MAP and the
 		// daily plans' (type 30). The wiki (Island Planner) only says the
@@ -163,14 +163,17 @@ func loadIslandLifeData() error {
 	if err := loadIslandCoreData(); err != nil {
 		return err
 	}
-	return gamedata.LoadAll(
+	if err := gamedata.LoadAll(
 		loadIslandInventoryData,
 		loadIslandTaskData,
 		loadIslandOrderData,
 		loadIslandProductionData,
 		loadIslandShipData,
 		loadIslandSocialData,
-	)
+	); err != nil {
+		return err
+	}
+	return prepareIslandTechAwards()
 }
 
 func loadIslandCoreData() error {

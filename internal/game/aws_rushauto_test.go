@@ -96,7 +96,7 @@ func TestRushAutoRecordIsSetByAWonRoundOnly(t *testing.T) {
 	}
 	// a won one records the seconds since cmd 1
 	f.start(t, 7001, []uint32{70010}, nil)
-	bossRushRunOf(f.player.ID).startedAt = time.Now().Add(-90 * time.Second)
+	manualSQL(t, f.g, "UPDATE commander_boss_rush SET started_at=? WHERE commander_id=?", time.Now().Unix()-90, f.player.ID)
 	f.begin(t, e[0], f.surface[0])
 	f.finish(t, e[0], scoreS, f.surface[0])
 	f.claim(t)
@@ -105,7 +105,7 @@ func TestRushAutoRecordIsSetByAWonRoundOnly(t *testing.T) {
 	}
 	// a slower round keeps the record
 	f.start(t, 7001, []uint32{70010}, nil)
-	bossRushRunOf(f.player.ID).startedAt = time.Now().Add(-600 * time.Second)
+	manualSQL(t, f.g, "UPDATE commander_boss_rush SET started_at=? WHERE commander_id=?", time.Now().Unix()-600, f.player.ID)
 	f.begin(t, e[0], f.surface[0])
 	f.finish(t, e[0], scoreS, f.surface[0])
 	f.claim(t)

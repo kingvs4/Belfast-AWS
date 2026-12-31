@@ -49,6 +49,7 @@ const shopTypeSkin = 6
 const (
 	effectShipBagSize      = "ship_bag_size"
 	effectEquipBagSize     = "equip_bag_size"
+	effectSpWeaponBagSize  = "spweapon_bag_size"
 	effectCommanderBagSize = "commander_bag_size"
 	effectDormExpPos       = "dorm_exp_pos"
 	effectDormFoodMax      = "dorm_food_max"
@@ -345,6 +346,10 @@ func (tx *Tx) buyGoods(id, count uint32, now time.Time) ([]*protobuf.DROPINFO, e
 	if !ok || count == 0 || !slices.Contains(sellableGenres, goods.Genre) || !goods.Time.Open(now) {
 		return nil, errRefused
 	}
+	// ExtendCommand applies num once for augments, even for a larger number.
+	if goods.effect == effectSpWeaponBagSize && (count != 1 || goods.Num <= 0 || goods.Num > maxSpWeaponBag) {
+		return nil, errRefused
+	}
 	commander, err := tx.GetCommander(tx.ctx, tx.commanderID)
 	if err != nil {
 		return nil, err
@@ -432,6 +437,9 @@ func (tx *Tx) buyGoods(id, count uint32, now time.Time) ([]*protobuf.DROPINFO, e
 		// a DROP_TYPE_SKIN there would make a time-limited one permanent,
 		// so none is sent
 		err = tx.buySkin(goods, count, now)
+		if err == nil && goods.Genre == genreSkinShop {
+			tx.event(TaskEvent{SubType: taskSubShopSkin, Target: id, Count: 1})
+		}
 		if err == nil {
 			// the return-skin PT pages count each skin bought (activityptcount.go)
 			err = tx.recordPTSkin(id)
@@ -496,6 +504,15 @@ func (tx *Tx) extend(goods shopGoods, commander db.Commander, amount uint32, now
 			return errRefused
 		}
 		return tx.AddEquipBagMax(tx.ctx, db.AddEquipBagMaxParams{EquipBagMax: amount, ID: commander.ID})
+	case effectSpWeaponBagSize:
+		capacity, err := spweaponCapacity(tx.ctx, tx.Queries, commander.ID)
+		if err != nil {
+			return err
+		}
+		if !goods.countAllows(capacity) || amount > maxSpWeaponBag-capacity {
+			return errRefused
+		}
+		return tx.AddSpWeaponBagExtra(tx.ctx, db.AddSpWeaponBagExtraParams{CommanderID: commander.ID, Extra: amount})
 	case effectCommanderBagSize:
 		if !goods.countAllows(commander.CommanderBagMax) || commander.CommanderBagMax+amount > maxCommanderBag {
 			return errRefused

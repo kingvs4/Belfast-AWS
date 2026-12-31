@@ -239,7 +239,9 @@ func (game *Game) collectionEventApply(client *connection.Client, config activit
 					return err
 				}
 			}
-			tx.event(TaskEvent{SubType: TaskSubCommission, Count: 1})
+			if err := tx.countCommission(); err != nil {
+				return err
+			}
 			if err := tx.DeleteCommission(tx.ctx, db.DeleteCommissionParams{CommanderID: tx.commanderID, CollectionID: id}); err != nil {
 				return err
 			}

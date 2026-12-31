@@ -40,6 +40,24 @@ const (
 // they cause, and emojis (emoji.go, 补丁 145). Other drop types
 // have no storage yet and are only logged.
 func (tx *Tx) grantDrops(drops []*protobuf.DROPINFO) error {
+	_, err := tx.grantDropsForReply(drops, time.Now())
+	return err
+}
+
+// grantDropsForReply reports the amounts actually credited, including
+// reduced or exhausted monthly rewards, without changing the input list.
+func (tx *Tx) grantDropsForReply(drops []*protobuf.DROPINFO, now time.Time) ([]*protobuf.DROPINFO, error) {
+	granted, err := tx.limitSpecializedCores(drops, now)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.storeDrops(granted); err != nil {
+		return nil, err
+	}
+	return granted, nil
+}
+
+func (tx *Tx) storeDrops(drops []*protobuf.DROPINFO) error {
 	var cats []*protobuf.COMMANDERINFO
 	var island []*protobuf.DROPINFO
 	for _, entry := range drops {

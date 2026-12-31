@@ -159,7 +159,8 @@ func (game *Game) manualSignOperation(client *connection.Client, config activity
 					drop := row.DropDisplay[index-1]
 					reply.AwardList = append(reply.AwardList, dropInfo(drop[0], drop[1], drop[2]))
 				}
-				if err := tx.grantDrops(reply.AwardList); err != nil {
+				reply.AwardList, err = tx.grantPackRewards(reply.AwardList)
+				if err != nil {
 					return err
 				}
 				taken.Taken = append(taken.Taken, want...)

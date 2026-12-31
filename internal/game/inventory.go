@@ -2,6 +2,10 @@ package game
 
 import (
 	"context"
+	"database/sql"
+	"errors"
+	"math"
+	"time"
 
 	"google.golang.org/protobuf/proto"
 
@@ -115,6 +119,17 @@ func (tx *Tx) SpendItem(itemID, count uint32) error {
 // AddVirtualItem adds amount to an item_virtual_data_statistics counter.
 // Weekly mission points count for TaskSubWeeklyPt.
 func (tx *Tx) AddVirtualItem(itemID, amount uint32) error {
+	// Coupon data1 is a lifetime total. SQLite can hold more than the
+	// uint32 read by the wallet and the activity list, even within one grant.
+	if vitemLinks[itemID].VirtualType == virtualTypeSkinCoupon {
+		total, err := tx.GetVirtualItem(tx.ctx, db.GetVirtualItemParams{CommanderID: tx.commanderID, ItemID: itemID})
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if total > math.MaxUint32-amount {
+			return errRefused
+		}
+	}
 	if err := tx.recordActivityPT(itemID, amount); err != nil {
 		return err
 	}
@@ -180,14 +195,20 @@ func resourceList(rows []db.ListResourcesRow) []*protobuf.RESOURCE {
 	return list
 }
 
-// bag is SC_15001, BagProxy's items. limit_list is as captured: the
-// Specialized Core with nothing counted against its limit.
+// SC_15001.limit_list tracks this month's grants separately from stock.
 func bag(ctx context.Context, queries *db.Queries, commanderID uint32) (*protobuf.SC_15001, error) {
 	rows, err := queries.ListItems(ctx, commanderID)
 	if err != nil {
 		return nil, err
 	}
-	msg := &protobuf.SC_15001{ItemList: make([]*protobuf.ITEMINFO, len(rows)), LimitList: []*protobuf.ITEMINFO{{Id: proto.Uint32(itemSpecializedCore), Count: proto.Uint32(0)}}}
+	used, err := monthlySpecializedCores(ctx, queries, commanderID, monthKey(time.Now()))
+	if err != nil {
+		return nil, err
+	}
+	msg := &protobuf.SC_15001{
+		ItemList:  make([]*protobuf.ITEMINFO, len(rows)),
+		LimitList: []*protobuf.ITEMINFO{{Id: proto.Uint32(itemSpecializedCore), Count: proto.Uint32(used)}},
+	}
 	for i, row := range rows {
 		msg.ItemList[i] = &protobuf.ITEMINFO{Id: proto.Uint32(row.ItemID), Count: proto.Uint32(row.Count)}
 	}
@@ -201,9 +222,13 @@ func equipmentDepot(ctx context.Context, queries *db.Queries, commanderID uint32
 	if err != nil {
 		return nil, err
 	}
+	capacity, err := spweaponCapacity(ctx, queries, commanderID)
+	if err != nil {
+		return nil, err
+	}
 	msg := &protobuf.SC_14001{
 		EquipList:       make([]*protobuf.EQUIPINFO, len(rows)),
-		SpweaponBagSize: proto.Uint32(spweaponBagSize),
+		SpweaponBagSize: proto.Uint32(capacity),
 	}
 	for i, row := range rows {
 		msg.EquipList[i] = &protobuf.EQUIPINFO{Id: proto.Uint32(row.EquipID), Count: proto.Uint32(row.Count)}

@@ -339,6 +339,7 @@ func (game *Game) handleFinishStage(client *connection.Client, req *protobuf.CS_
 				groups[i] = shipGroup(byID[id].TemplateID)
 			}
 			events = append(events, TaskEvent{SubType: TaskSubShipWin, ShipGroups: groups, Count: 1})
+			tx.metaEvents = append(tx.metaEvents, TaskEvent{SubType: metaShipWin, Target: expedition.Level, ShipGroups: groups, Count: 1})
 			if score >= scoreA {
 				events = append(events, TaskEvent{SubType: TaskSubWinA, Count: 1})
 			}
@@ -374,9 +375,18 @@ func (game *Game) handleFinishStage(client *connection.Client, req *protobuf.CS_
 				}
 			}
 		}
-		ships := settleBattleShips(req.GetStatistics(), byID, func(ship db.Ship) uint32 {
-			return shipBattleExp(expedition, scenarioExpRate, score, ship, ship.ID == flagship, ship.ID == mvp)
-		}, win, flagship, mvp)
+		// The card modifies ship EXP only for chapter battles. Apply it
+		// before the normal rounding, once for all validated participants.
+		now := time.Now()
+		grants, err := winterCardHistory(ctx, queries, client.CommanderID, now)
+		if err != nil {
+			return err
+		}
+		rate := float64(scenarioExpRate)
+		if winterBenefits[activeWinterGrant(grants, now.Unix()).id].Kind == "ship_battle_exp" {
+			rate *= 1.03
+		}
+		ships := settleBattleShips(req.GetStatistics(), byID, expedition, rate, score, flagship, mvp, now)
 		events = append(events, ships.events...)
 		reply.ShipExpList = ships.exps
 		updated, proficiency, techLevel := ships.updated, ships.proficiency, ships.techLevel
@@ -398,6 +408,9 @@ func (game *Game) handleFinishStage(client *connection.Client, req *protobuf.CS_
 		}
 
 		if err := queries.DeleteCampaignBattleBeginning(ctx, client.CommanderID); err != nil {
+			return err
+		}
+		if err := tx.addRecords(db.AddRecordsParams{Attacks: 1, Wins: boolFlag(win)}); err != nil {
 			return err
 		}
 		endOil := uint32(0)
@@ -442,7 +455,14 @@ func (game *Game) handleFinishStage(client *connection.Client, req *protobuf.CS_
 		if techLevel {
 			tx.techPointsChanged()
 		}
+		// scenarioStatGroups already checked ownership and uniqueness. Count
+		// only participants, in the transaction consuming this battle's start.
 		for _, ship := range updated {
+			if win && ownableShips[ship.TemplateID].blueprint {
+				if err := tx.AddShipVictory(ctx, ship.ID); err != nil {
+					return err
+				}
+			}
 			if err := saveShipBattleState(ctx, queries, ship); err != nil {
 				return err
 			}
@@ -482,7 +502,7 @@ func (game *Game) handleFinishStage(client *connection.Client, req *protobuf.CS_
 				return err
 			}
 		}
-		if err := tx.grantDrops(reply.DropInfo); err != nil {
+		if reply.DropInfo, err = tx.grantDropsForReply(reply.DropInfo, time.Now()); err != nil {
 			return err
 		}
 		if err := tx.recordChapterDrops(session.template.id, reply.DropInfo); err != nil {
@@ -555,17 +575,25 @@ type battleShips struct {
 // byID) their exp (FinishStageCommand.addShipsExp: exp of each, added by
 // the client with accumulate) and, on a win, affinity (intimacy 10000 +
 // affinity gained).
-func settleBattleShips(stats []*protobuf.STATISTICSINFO, byID map[uint32]db.Ship, exp func(db.Ship) uint32, win bool, flagship, mvp uint32) battleShips {
+func settleBattleShips(stats []*protobuf.STATISTICSINFO, byID map[uint32]db.Ship, expedition expeditionTemplate, systemRate float64, score, flagship, mvp uint32, now time.Time) battleShips {
 	var result battleShips
+	bonus := activeBlackSunExp(now)
 	for _, stat := range stats {
 		ship, ok := byID[stat.GetShipId()]
 		if !ok {
 			continue
 		}
-		gained := exp(ship)
+		// Like group 30 (sitelasibao_expup_desc), 2000 means +20%.
+		// Use the real group even for event variants. Unknown templates
+		// must not qualify through shipGroup's numeric fallback.
+		rate := systemRate
+		if bonus[ownableShips[ship.TemplateID].GroupType] {
+			rate *= 1.2
+		}
+		gained := shipBattleExp(expedition, rate, score, ship, ship.ID == flagship, ship.ID == mvp)
 		result.events = append(result.events, TaskEvent{SubType: TaskSubSortieExp, Count: gained})
 		affinity := uint32(0)
-		if win {
+		if score > scoreC {
 			affinity = battleAffinity(ship.ID == flagship, ship.ID == mvp)
 		}
 		result.exps = append(result.exps, &protobuf.SHIP_EXP{

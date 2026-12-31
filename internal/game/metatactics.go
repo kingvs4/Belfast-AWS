@@ -25,9 +25,8 @@ import (
 // 0 for none: isAnyLearning is curSkillID > 0), its exp coming from the
 // skill_levelup_task missions up to gameset meta_skill_exp_max a day.
 //
-// No official capture has any of it: the replies are built from the Lua
-// alone. Belfast doesn't count the research missions yet, so the exp only
-// ever stays at 0.
+// The replies follow the Lua. metaresearch.go counts the missions in the
+// same transaction as the actions that earned their exp.
 
 // metaSwitchesPerDay is how many times a day a ship may change the skill it
 // studies: the client sets switchCountLeft to 1 when the first unlocked skill
@@ -38,9 +37,10 @@ const metaSwitchesPerDay = 1
 
 // metaSkillTask is a ship_meta_skilltask row: what a skill's level takes.
 type metaSkillTask struct {
-	SkillID uint32 `json:"skill_ID"`
-	Level   uint32 `json:"level"`
-	NeedExp uint32 `json:"need_exp"`
+	SkillID  uint32      `json:"skill_ID"`
+	Level    uint32      `json:"level"`
+	NeedExp  uint32      `json:"need_exp"`
+	Missions [][3]uint32 `json:"skill_levelup_task"` // mission, limit (0 for unlimited), exp
 	// [drop type, id, count] per choice, picked by CS_63311.index (1-based)
 	SkillUnlock [][]uint32 `json:"skill_unlock"`
 }
@@ -67,6 +67,7 @@ func loadMetaTacticsData() error {
 		gamedata.Load("ship_meta_repair", &metaRepairs),
 		gamedata.Load("ship_data_template", &templates),
 		gamedata.Load("ship_meta_skilltask", &tasks),
+		loadMetaMissions,
 	)
 	if err != nil {
 		return err
@@ -74,6 +75,11 @@ func loadMetaTacticsData() error {
 	metaSkillUnlocks = map[uint32][][]uint32{}
 	metaSkillTasksByLevel = map[uint32]map[uint32]metaSkillTask{}
 	for _, task := range tasks {
+		for _, mission := range task.Missions {
+			if _, ok := metaMissions[mission[0]]; !ok || mission[2] == 0 {
+				return gamedata.Missing("ship_meta_skilltask", "mission %d of skill %d level %d", mission[0], task.SkillID, task.Level)
+			}
+		}
 		if metaSkillTasksByLevel[task.SkillID] == nil {
 			metaSkillTasksByLevel[task.SkillID] = map[uint32]metaSkillTask{}
 		}
@@ -230,7 +236,7 @@ func (game *Game) handleMetaTacticsInfo(client *connection.Client, req *protobuf
 // today's research exp ("exp / meta_skill_exp_max"), double_exp the part of
 // it earned at double rate (the double tag shows while it is below
 // meta_skill_exp_double), switch_cnt the switches left today, tasks the
-// finish counts of the studied skill's missions (none counted yet). The
+// finish counts at each unlocked skill's current level. The
 // reply has no result: a ship that isn't the commander's META ship gets an
 // empty state.
 func (game *Game) handleMetaTactics(client *connection.Client, req *protobuf.CS_63313) error {
@@ -246,7 +252,8 @@ func (game *Game) handleMetaTactics(client *connection.Client, req *protobuf.CS_
 		reply.SkillId = proto.Uint32(t.state.SkillID)
 		reply.SwitchCnt = proto.Uint32(metaSwitchesPerDay - min(t.state.Switches, metaSwitchesPerDay))
 		reply.SkillExp = t.skillExp()
-		return nil
+		reply.Tasks, err = tx.metaTaskProgress(t)
+		return err
 	})
 	if err != nil && !refused(err) {
 		return err
@@ -307,8 +314,9 @@ func (game *Game) handleMetaTacticsSwitch(client *connection.Client, req *protob
 			return err
 		}
 		skill := req.GetSkillId()
-		if !t.isResearchSkill(skill) || t.skillLevel(skill) == 0 || skill == t.state.SkillID ||
-			t.state.Switches >= metaSwitchesPerDay {
+		level := t.skillLevel(skill)
+		if !t.isResearchSkill(skill) || level == 0 || level >= metaSkillMaxLevel(skill) ||
+			skill == t.state.SkillID || t.state.Switches >= metaSwitchesPerDay {
 			return errRefused
 		}
 		t.state.SkillID = skill

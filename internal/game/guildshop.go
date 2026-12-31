@@ -199,8 +199,8 @@ func (tx *Tx) guildShopInfo(shop db.CommanderGuildShop) (*protobuf.SHOP_INFO, er
 // result 0 the client replaces its shop with the reply and, for a manual
 // refresh, takes the tokens itself; otherwise it shows
 // ERROR_MESSAGE[result]. Outside a guild the shop is empty, as the official
-// server answered (captured), but with the next refresh time rather than
-// the captured 0, which would run the shop page's refresh timer out at once.
+// server answered (captured). The client caches this empty shop until its
+// timer expires, even if the commander joins a guild in the meantime.
 // The stock itself is built from the Lua and guild_store alone.
 func (game *Game) handleGuildShop(client *connection.Client, req *protobuf.CS_60033) error {
 	ctx, now := context.Background(), time.Now()
@@ -214,7 +214,9 @@ func (game *Game) handleGuildShop(client *connection.Client, req *protobuf.CS_60
 			if req.GetType() == guildShopManualRefresh {
 				return errNotInGuild
 			}
-			info = &protobuf.SHOP_INFO{NextRefreshTime: proto.Uint32(uint32(nextGuildShopRefresh(now).Unix()))}
+			// Retry the empty view within a minute, or at the next stock change.
+			next := min(now.Add(time.Minute).Unix(), nextGuildShopRefresh(now).Unix())
+			info = &protobuf.SHOP_INFO{NextRefreshTime: proto.Uint32(uint32(next))}
 			return nil
 		}
 		shop, err := tx.guildShop(now)

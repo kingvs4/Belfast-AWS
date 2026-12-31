@@ -16,18 +16,24 @@ import (
 	"github.com/ggmolly/belfast/internal/connection"
 	"github.com/ggmolly/belfast/internal/db"
 	"github.com/ggmolly/belfast/internal/gamedata"
-	"github.com/ggmolly/belfast/internal/logger"
 	"github.com/ggmolly/belfast/internal/protobuf"
 )
 
-// juusPosts are the Juus posts the client can't build from its tables
-// (activity_ins_template is_active 1: InitByServer), as first pushed by the
-// official server: an SC_11706 in text format, server/juus_posts.txtpb of the
-// data dir. Without it there are no posts.
-var juusPosts map[uint32]*protobuf.INS_MESSAGE
+// The client requests both active posts and official accounts on its timer.
+// A saved regular post can still be read after its timer has been removed.
+type juusPost struct {
+	message     *protobuf.INS_MESSAGE
+	canActivate bool
+}
+
+func (post juusPost) published(now uint32) bool {
+	return post.message != nil && post.message.GetTime() <= now
+}
+
+var juusPosts map[uint32]juusPost
 
 func loadJuusPosts() error {
-	juusPosts = map[uint32]*protobuf.INS_MESSAGE{}
+	juusPosts = map[uint32]juusPost{}
 	text, err := gamedata.ServerFile("juus_posts.txtpb")
 	if text == nil || err != nil {
 		return err
@@ -36,25 +42,38 @@ func loadJuusPosts() error {
 	if err := prototext.Unmarshal(text, &list); err != nil {
 		return fmt.Errorf("juus posts: %w", err)
 	}
-	for _, post := range list.InsMessageList {
-		juusPosts[post.GetId()] = post
+	if len(list.InsMessageList) == 0 {
+		return nil
 	}
+	templates, err := gamedata.Table[struct {
+		Active uint32 `json:"is_active"`
+		Type   uint32 `json:"type"`
+	}]("activity_ins_template")
+	if err != nil {
+		return err
+	}
+	const officialAccount = 2
+	posts := make(map[uint32]juusPost, len(list.InsMessageList))
+	for _, message := range list.InsMessageList {
+		id := message.GetId()
+		cfg, ok := templates[id]
+		if !ok || id == 0 || message.GetTime() == 0 || posts[id].message != nil {
+			return fmt.Errorf("juus posts: missing template, invalid time or duplicate post %d", id)
+		}
+		posts[id] = juusPost{message: message, canActivate: cfg.Active == 1 || cfg.Type == officialAccount}
+	}
+	juusPosts = posts
 	return nil
 }
 
-// juusReply is an NPC answer to the commander's comment, posted delay
-// seconds after it.
+// Delay is relative to the commander's saved comment, including on reload.
 type juusReply struct {
 	ID    uint32 `json:"id"`
 	Delay uint32 `json:"delay"`
+	Text  string `json:"text"`
 }
 
-// juusOptionReplies are the NPC answers to a comment option (post id ->
-// 1-based option -> answers), as the official server posted them:
-// activity_ins_npc_template has the answers' ids but not which option they
-// answer nor when. They are server content, server/juus_option_replies.json
-// of the data dir ({"<post id>": {"<option>": [{"id": .., "delay": ..}]}});
-// options it doesn't list, or all of them without the file, get no answer.
+// Answers are keyed by post ID and 1-based option. Older files can omit text.
 var juusOptionReplies map[uint32]map[uint32][]juusReply
 
 func loadJuusOptionReplies() error {
@@ -73,6 +92,7 @@ func loadJuusOptionReplies() error {
 const (
 	juusOpUpdate   = 1 // also sent to activate a post once its time came
 	juusOpLike     = 3
+	juusOpShare    = 4
 	juusOpMarkRead = 5
 )
 
@@ -141,8 +161,8 @@ func loadJuusData() error {
 // juusMessage is a post as the commander sees it: liked, read, and their
 // comment with the answers it got.
 func juusMessage(row db.CommanderJuusPost) *protobuf.INS_MESSAGE {
-	base, ok := juusPosts[row.PostID]
-	if !ok {
+	base := juusPosts[row.PostID].message
+	if base == nil {
 		return nil
 	}
 	post := proto.Clone(base).(*protobuf.INS_MESSAGE)
@@ -167,7 +187,7 @@ func juusMessage(row db.CommanderJuusPost) *protobuf.INS_MESSAGE {
 				post.NpcReply = append(post.NpcReply, &protobuf.INS_NPC{
 					Id:   proto.Uint32(reply.ID),
 					Time: proto.Uint32(row.CommentTime + reply.Delay),
-					Text: proto.String(""), // the capture sends none
+					Text: proto.String(reply.Text),
 				})
 			}
 		}
@@ -175,99 +195,130 @@ func juusMessage(row db.CommanderJuusPost) *protobuf.INS_MESSAGE {
 	return post
 }
 
-// handleJuusPosts answers the client asking for posts by id
-// (RequestNew/OldInstagramDataCommand) with the ones pushed to the commander;
-// a new commander has none (every SC_11706 of the capture is empty).
 func (game *Game) handleJuusPosts(client *connection.Client, req *protobuf.CS_11705) error {
-	rows, err := game.DB.ListJuusPosts(context.Background(), client.CommanderID)
+	reply, err := game.juusList(context.Background(), client.CommanderID, req.GetIdList(), uint32(time.Now().Unix()))
 	if err != nil {
 		return err
+	}
+	return client.Send(reply)
+}
+
+// RequestNew/OldInstagramDataCommand only retrieves already pushed posts.
+func (game *Game) juusList(ctx context.Context, commanderID uint32, ids []uint32, now uint32) (*protobuf.SC_11706, error) {
+	rows, err := game.DB.ListJuusPosts(ctx, commanderID)
+	if err != nil {
+		return nil, err
 	}
 	byID := make(map[uint32]db.CommanderJuusPost, len(rows))
 	for _, row := range rows {
 		byID[row.PostID] = row
 	}
 	reply := &protobuf.SC_11706{}
-	for _, id := range req.GetIdList() {
-		if row, ok := byID[id]; ok {
-			if post := juusMessage(row); post != nil {
-				reply.InsMessageList = append(reply.InsMessageList, post)
-			}
+	for _, id := range ids {
+		if row, ok := byID[id]; ok && juusPosts[id].published(now) {
+			reply.InsMessageList = append(reply.InsMessageList, juusMessage(row))
+			delete(byID, id)
 		}
 	}
-	return client.Send(reply)
+	return reply, nil
 }
 
-// handleJuusPostOp answers InstagramActivityCommand on a post: cmd 1
-// activates it (the client's timer sends it once the post's time came) or
-// refreshes it, 3 likes, 4 shares, 5 marks it read. The reply is the post.
 func (game *Game) handleJuusPostOp(client *connection.Client, req *protobuf.CS_11701) error {
-	ctx := context.Background()
-	if req.GetCmd() == juusOpUpdate {
-		if juusPosts[req.GetId()] == nil {
-			logger.WithFields("Juus", logger.FieldValue("id", req.GetId()), logger.FieldValue("cmd", req.GetCmd())).Warn("post op refused: not a known post")
-			return client.Send(&protobuf.SC_11702{Result: result(errRefused)})
-		}
-		if err := game.DB.CreateJuusPost(ctx, db.CreateJuusPostParams{CommanderID: client.CommanderID, PostID: req.GetId()}); err != nil {
-			return err
-		}
+	post, err := game.juusPostOp(context.Background(), client.CommanderID, req, uint32(time.Now().Unix()))
+	if err != nil && !refused(err) {
+		return err
+	}
+	return client.Send(&protobuf.SC_11702{Result: result(err), Data: post})
+}
+
+func (game *Game) juusPostOp(ctx context.Context, commanderID uint32, req *protobuf.CS_11701, now uint32) (*protobuf.INS_MESSAGE, error) {
+	id := req.GetId()
+	post := juusPosts[id]
+	if !post.published(now) {
+		return nil, errRefused
 	}
 	var row db.CommanderJuusPost
-	var err error
-	switch req.GetCmd() {
-	case juusOpLike:
-		row, err = game.DB.LikeJuusPost(ctx, db.LikeJuusPostParams{CommanderID: client.CommanderID, PostID: req.GetId()})
-	case juusOpMarkRead:
-		row, err = game.DB.ReadJuusPost(ctx, db.ReadJuusPostParams{CommanderID: client.CommanderID, PostID: req.GetId()})
-	default:
-		row, err = game.DB.GetJuusPost(ctx, db.GetJuusPostParams{CommanderID: client.CommanderID, PostID: req.GetId()})
-	}
-	if errors.Is(err, sql.ErrNoRows) {
-		// not a post the commander has
-		logger.WithFields("Juus", logger.FieldValue("id", req.GetId()), logger.FieldValue("cmd", req.GetCmd())).Warn("post op refused: commander doesn't have the post")
-		return client.Send(&protobuf.SC_11702{Result: result(errRefused)})
-	} else if err != nil {
+	err := game.DB.InTx(ctx, func(q *db.Queries) error {
+		var err error
+		switch req.GetCmd() {
+		case juusOpUpdate, juusOpShare:
+			// Cmd 1 doubles as refresh. Only a timer-eligible post can create a row.
+			if req.GetCmd() == juusOpUpdate && post.canActivate {
+				if err := q.CreateJuusPost(ctx, db.CreateJuusPostParams{CommanderID: commanderID, PostID: id}); err != nil {
+					return err
+				}
+			}
+			row, err = q.GetJuusPost(ctx, db.GetJuusPostParams{CommanderID: commanderID, PostID: id})
+		case juusOpLike:
+			row, err = q.LikeJuusPost(ctx, db.LikeJuusPostParams{CommanderID: commanderID, PostID: id})
+		case juusOpMarkRead:
+			row, err = q.ReadJuusPost(ctx, db.ReadJuusPostParams{CommanderID: commanderID, PostID: id})
+		default:
+			return errRefused
+		}
 		return err
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, errRefused
 	}
-	return client.Send(&protobuf.SC_11702{Result: result(nil), Data: juusMessage(row)})
+	if err != nil {
+		return nil, err
+	}
+	return juusMessage(row), nil
 }
 
-// handleJuusComment posts the comment option the commander picked (discuss is
-// the post's player_discuss id, index the 1-based option), the reply is the
-// post with it and the NPC answers.
 func (game *Game) handleJuusComment(client *connection.Client, req *protobuf.CS_11703) error {
-	ctx := context.Background()
-	key := db.GetJuusPostParams{CommanderID: client.CommanderID, PostID: req.GetId()}
-	row, err := game.DB.GetJuusPost(ctx, key)
-	if errors.Is(err, sql.ErrNoRows) {
-		return client.Send(&protobuf.SC_11704{Result: result(errRefused)})
-	} else if err != nil {
+	post, err := game.juusComment(context.Background(), client.CommanderID, req, uint32(time.Now().Unix()))
+	if err != nil && !refused(err) {
 		return err
 	}
-	valid := false
-	if post := juusMessage(row); post != nil && row.CommentDiscuss == 0 {
-		for _, discuss := range post.PlayerDiscuss {
-			if discuss.GetId() == req.GetDiscuss() && req.GetIndex() >= 1 && int(req.GetIndex()) <= len(discuss.TextList) {
-				valid = true
-			}
+	return client.Send(&protobuf.SC_11704{Result: result(err), Data: post})
+}
+
+func (game *Game) juusComment(ctx context.Context, commanderID uint32, req *protobuf.CS_11703, now uint32) (*protobuf.INS_MESSAGE, error) {
+	post := juusPosts[req.GetId()]
+	if !post.published(now) || req.GetDiscuss() == 0 || req.GetIndex() == 0 {
+		return nil, errRefused
+	}
+	if !slices.ContainsFunc(post.message.PlayerDiscuss, func(discuss *protobuf.INS_PLAYER) bool {
+		return discuss.GetId() == req.GetDiscuss() && req.GetIndex() <= uint32(len(discuss.TextList))
+	}) {
+		return nil, errRefused
+	}
+	key := db.GetJuusPostParams{CommanderID: commanderID, PostID: req.GetId()}
+	var saved db.CommanderJuusPost
+	// Store begins an immediate transaction. Concurrent choices must check the
+	// saved option under the same write lock as the update and its readback.
+	err := game.DB.InTx(ctx, func(q *db.Queries) error {
+		row, err := q.GetJuusPost(ctx, key)
+		if errors.Is(err, sql.ErrNoRows) {
+			return errRefused
 		}
-	}
-	if !valid {
-		return client.Send(&protobuf.SC_11704{Result: result(errRefused)})
-	}
-	if err := game.DB.CommentJuusPost(ctx, db.CommentJuusPostParams{
-		CommentDiscuss: req.GetDiscuss(),
-		CommentIndex:   req.GetIndex(),
-		CommentTime:    uint32(time.Now().Unix()),
-		CommanderID:    client.CommanderID,
-		PostID:         req.GetId(),
-	}); err != nil {
+		if err != nil {
+			return err
+		}
+		if row.CommentDiscuss != 0 {
+			return errRefused
+		}
+		if err := q.CommentJuusPost(ctx, db.CommentJuusPostParams{
+			CommentDiscuss: req.GetDiscuss(),
+			CommentIndex:   req.GetIndex(),
+			CommentTime:    now,
+			CommanderID:    commanderID,
+			PostID:         req.GetId(),
+		}); err != nil {
+			return err
+		}
+		saved, err = q.GetJuusPost(ctx, key)
+		if err == nil && (saved.CommentDiscuss != req.GetDiscuss() || saved.CommentIndex != req.GetIndex() || saved.CommentTime != now) {
+			return errRefused
+		}
 		return err
+	})
+	if err != nil {
+		return nil, err
 	}
-	if row, err = game.DB.GetJuusPost(ctx, key); err != nil {
-		return err
-	}
-	return client.Send(&protobuf.SC_11704{Result: result(nil), Data: juusMessage(row)})
+	return juusMessage(saved), nil
 }
 
 // juusGroups is SC_11711, the Juus chats (InstagramChatProxy): the unlocked

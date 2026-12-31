@@ -10,12 +10,14 @@ import (
 	"math"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/ggmolly/belfast/internal/connection"
 	"github.com/ggmolly/belfast/internal/db"
 	"github.com/ggmolly/belfast/internal/gamedata"
 	"github.com/ggmolly/belfast/internal/logger"
 	"github.com/ggmolly/belfast/internal/protobuf"
+	"github.com/ggmolly/belfast/internal/region"
 )
 
 // ys.Battle.BattleConst.BattleScore letters, as server/battle_exp.json keys
@@ -79,7 +81,67 @@ func loadExperienceData() error {
 	if _, ok := commanderLevels[1]; !ok {
 		return gamedata.Missing("user_level", "level 1")
 	}
+	if err := loadBlackSunExp(); err != nil {
+		return err
+	}
 	return loadBattleExp()
+}
+
+const (
+	blackSunExpActivity  = 51699
+	blackSunExpConfig    = 44
+	activityTypeShipBuff = 58
+)
+
+type shipExpUpConfig struct {
+	ID    uint32     `json:"id"`
+	ExpUp [][]uint32 `json:"expup"`
+}
+
+var blackSunExpGroups map[uint32]bool
+
+// The five entries in CN row 44 are one set. A partial or malformed row
+// must not give the bonus to just some of the advertised groups.
+func (row shipExpUpConfig) blackSunGroups() (map[uint32]bool, error) {
+	if row.ID != blackSunExpConfig || len(row.ExpUp) != 5 {
+		return nil, gamedata.Missing("activity_expup_ship", "row 44: expected five groups")
+	}
+	groups := make(map[uint32]bool, len(row.ExpUp))
+	for _, pair := range row.ExpUp {
+		if len(pair) != 2 || pair[0] == 0 || groups[pair[0]] || pair[1] != 2000 {
+			return nil, fmt.Errorf("activity_expup_ship 44: invalid or duplicate bonus %v", pair)
+		}
+		groups[pair[0]] = true
+	}
+	return groups, nil
+}
+
+func loadBlackSunExp() error {
+	blackSunExpGroups = nil
+	if region.Current() != "CN" {
+		return nil
+	}
+	var rows map[uint32]shipExpUpConfig
+	present, err := gamedata.Feature(gamedata.Load("activity_expup_ship", &rows))
+	if err != nil || !present {
+		return err
+	}
+	row, ok := rows[blackSunExpConfig]
+	if !ok {
+		return nil
+	}
+	blackSunExpGroups, err = row.blackSunGroups()
+	return err
+}
+
+// Only the global window of 51699 applies. Other type 58 activities,
+// including rerun packages, have separate schedules and configurations.
+func activeBlackSunExp(now time.Time) map[uint32]bool {
+	cfg, open := openActivity(blackSunExpActivity, now)
+	if !open || cfg.ID != blackSunExpActivity || cfg.Type != activityTypeShipBuff || cfg.ConfigID != blackSunExpConfig {
+		return nil
+	}
+	return blackSunExpGroups
 }
 
 func loadBattleExp() error {

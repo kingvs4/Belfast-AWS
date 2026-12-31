@@ -2,6 +2,7 @@ package game
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/ggmolly/belfast/internal/connection"
@@ -57,14 +58,30 @@ func (game *Game) handleCommonFlag(client *connection.Client, req *protobuf.CS_1
 // (UpdateStoryListCommand, the stories the client hasn't played yet); they
 // come back in SC_11003.story_list like CS_11017's.
 func (game *Game) handleStoryList(client *connection.Client, req *protobuf.CS_11032) error {
-	err := game.DB.InTx(context.Background(), func(queries *db.Queries) error {
+	ctx := context.Background()
+	save := func(queries *db.Queries) error {
 		for _, id := range req.GetStoryIds() {
-			if err := queries.AddStory(context.Background(), db.AddStoryParams{CommanderID: client.CommanderID, StoryID: id}); err != nil {
+			if err := queries.AddStory(ctx, db.AddStoryParams{CommanderID: client.CommanderID, StoryID: id}); err != nil {
 				return err
 			}
 		}
 		return nil
-	})
+	}
+	var err error
+	if slices.Contains(req.GetStoryIds(), blackSunStory) && !blackSunTaskClosed(blackSunStoryTask) {
+		err = game.tx(ctx, client, func(tx *Tx) error {
+			fresh, err := tx.freshActivityStory(blackSunStory, time.Now())
+			if err != nil {
+				return err
+			}
+			if fresh {
+				tx.event(TaskEvent{SubType: taskSubStoryRead, TaskID: blackSunStoryTask, Target: blackSunStory, Count: 1})
+			}
+			return save(tx.Queries)
+		})
+	} else {
+		err = game.DB.InTx(ctx, save)
+	}
 	if err != nil {
 		return err
 	}

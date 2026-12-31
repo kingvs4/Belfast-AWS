@@ -6,7 +6,6 @@ import (
 	"errors"
 	"math/rand/v2"
 	"slices"
-	"sync"
 	"time"
 
 	"google.golang.org/protobuf/proto"
@@ -19,9 +18,8 @@ import (
 )
 
 // 夜班修复窗口 29 (2026-12-07): ACTIVITY_TYPE_BOSS_RUSH (93), the normal series
-// of an activity (51402's 7001 简单, 7002 普通, 7003 困难, 7004 S.P), as
-// 缺口修复\K-f1-spec-20261206 describes it. Not done: EX (7005, system 13), the
-// commission (auto) mode.
+// of an activity (51402's 7001 简单, 7002 普通, 7003 困难, 7004 S.P).
+// See below for E.X and chapterautorush.go for handovers.
 //
 // A series with a daily count (S.P: count 1) can be won that many times a server
 // day: the wins are kept in the activity's data1_list, one slot per config_data
@@ -50,13 +48,9 @@ import (
 // series*10 .. series*10+N-1 (one per battle) and, in both, series*10+N as the
 // submarine fleet when it has ships.
 //
-// Where it deviates from the spec (决策 D033): the round is kept in memory, not
-// in the activity row. The client signs in with data1 == 1
-// (BossRushActivity:HasAwards) by sending cmd 2 on its own
-// (MainReceiveBossRushAwardsSequence), and its settlement reads the series data
-// and settlement data it only has from the battle that just ended; so data1 is
-// never set, and a connection (or the server) lost between the last battle and
-// cmd 2 forfeits the round's award.
+// Keep data1 at zero. The client's login auto-claim assumes it has the
+// settlement UI from the last battle. A pending cmd 2 survives a reconnect
+// in commander_boss_rush, separate from the activity's cleared series.
 //
 // Awards: the series' pass_awards_display entries with a count, plus
 // additional_awards_display in multi-team mode, paid by cmd 2 (the wiki's table:
@@ -206,21 +200,21 @@ func bossRushInfo(info *protobuf.ACTIVITYINFO, config activityConfig, state db.C
 	info.Data2List, info.Data3List = pass, multi
 }
 
-// bossRushRun is a commander's round in progress. It lives in memory only.
+// The next battle is the one immediately following the saved replies.
 type bossRushRun struct {
+	bossRushProgress
 	activity, series uint32
-	expeditions      []uint32
-	multi            bool
-	surface          [][]uint32 // the surface fleet of each battle
-	submarine        []uint32
-	limit            []uint32 // use_oil_limit
-	index            int      // the battle to fight
-	startOil         uint32   // paid for the battle begun
-	endOil           uint32   // owed for the won battles
-	begun, done, won bool
-	ex               bool      // an E.X series (补丁 91): system 13, costs and gives nothing
-	startedAt        time.Time // cmd 1, for the handover record (补丁 92, recordRushAuto)
-	results          []*protobuf.SC_40004
+	multi, ex, won   bool
+	limit            []uint32
+	startedAt        time.Time
+}
+
+func (run *bossRushRun) done() bool {
+	return run.Lost || len(run.Results) == len(run.Expeditions)
+}
+
+func (run *bossRushRun) matches(system, expedition uint32) bool {
+	return !run.done() && run.system() == system && run.Expeditions[len(run.Results)] == expedition
 }
 
 // system is the CS_40001 / CS_40003 system of the round's battles.
@@ -229,27 +223,6 @@ func (run *bossRushRun) system() uint32 {
 		return systemBossRushEX
 	}
 	return systemBossRush
-}
-
-var bossRushRuns = struct {
-	sync.Mutex
-	byCommander map[uint32]*bossRushRun
-}{byCommander: map[uint32]*bossRushRun{}}
-
-func bossRushRunOf(commander uint32) *bossRushRun {
-	bossRushRuns.Lock()
-	defer bossRushRuns.Unlock()
-	return bossRushRuns.byCommander[commander]
-}
-
-func setBossRushRun(commander uint32, run *bossRushRun) {
-	bossRushRuns.Lock()
-	defer bossRushRuns.Unlock()
-	if run == nil {
-		delete(bossRushRuns.byCommander, commander)
-		return
-	}
-	bossRushRuns.byCommander[commander] = run
 }
 
 // bossRushFleets is the ships of the activity's saved fleets fleetIDs, in order.
@@ -290,44 +263,48 @@ func bossRushFleets(ctx context.Context, queries *db.Queries, commanderID, activ
 // cmd 2 claims it. Anything else (and any series this does not implement) gets
 // result 1, as before.
 func (game *Game) bossRushOperation(client *connection.Client, config activityConfig, req *protobuf.CS_11202) error {
-	ctx := context.Background()
-	switch req.GetCmd() {
-	case 1:
-		err := game.startBossRush(ctx, client.CommanderID, config, req)
-		if refused(err) {
-			return client.Send(&protobuf.SC_11203{Result: result(err)})
-		}
-		if err != nil {
-			return err
-		}
-		return client.Send(&protobuf.SC_11203{Result: result(nil)})
-	case 2:
-		reply := &protobuf.SC_11203{Result: result(nil)}
-		run := bossRushRunOf(client.CommanderID)
-		if run == nil || run.activity != config.ID || !run.done {
-			return client.Send(&protobuf.SC_11203{Result: result(errRefused)})
-		}
-		err := game.tx(ctx, client, func(tx *Tx) (err error) {
+	reply := &protobuf.SC_11203{Result: result(nil)}
+	err := game.tx(context.Background(), client, func(tx *Tx) error {
+		switch req.GetCmd() {
+		case 1:
+			return tx.startBossRush(config, req)
+		case 2:
+			run, err := tx.bossRush()
+			if err != nil {
+				return err
+			}
+			if run.activity != config.ID || !run.done() {
+				return errRefused
+			}
 			if reply.AwardList, err = tx.claimBossRush(config, run); err != nil {
 				return err
 			}
-			// number[1]: the round's seconds, the series' handover record (补丁 92)
-			reply.Number, err = tx.recordRushAuto(run, time.Now())
-			return err
-		})
-		if refused(err) {
-			return client.Send(&protobuf.SC_11203{Result: result(err)})
+			if reply.Number, err = tx.recordRushAuto(run, time.Now()); err != nil {
+				return err
+			}
+			run.Settled = true
+			return tx.saveBossRush(run)
+		default:
+			return errRefused
 		}
-		if err != nil {
-			return err
-		}
-		setBossRushRun(client.CommanderID, nil)
-		return client.Send(reply)
+	})
+	if refused(err) {
+		return client.Send(&protobuf.SC_11203{Result: result(err)})
 	}
-	return client.Send(&protobuf.SC_11203{Result: result(errRefused)})
+	if err != nil {
+		return err
+	}
+	return client.Send(reply)
 }
 
-func (game *Game) startBossRush(ctx context.Context, commanderID uint32, config activityConfig, req *protobuf.CS_11202) error {
+func validBossRushMode(row bossRushSeriesConfig, multi bool) bool {
+	if multi {
+		return len(row.Expedition) > 1
+	}
+	return row.Type != bossRushTypeEX && (len(row.Expedition) == 1 || row.WhetherSingle == 1)
+}
+
+func (tx *Tx) startBossRush(config activityConfig, req *protobuf.CS_11202) error {
 	series := req.GetArg1()
 	row, ok := bossRushServed(config, series)
 	if !ok {
@@ -344,19 +321,15 @@ func (game *Game) startBossRush(ctx context.Context, commanderID uint32, config 
 	default:
 		return errRefused
 	}
-	if !multi && battles > 1 && row.WhetherSingle != 1 {
+	if !validBossRushMode(row, multi) {
 		return errRefused
-	}
-	ex := row.Type == bossRushTypeEX
-	if ex && !multi {
-		return errRefused // E.X is multi-team only (BossRushSeriesData: IsSingleFight false)
 	}
 	submarineFleet := base + uint32(battles)
 	if len(req.GetArgList2()) != 0 && !slices.Equal(req.GetArgList2(), []uint32{submarineFleet}) {
 		return errRefused
 	}
 	// the series before it must have been cleared
-	state, err := activityState(ctx, game.DB.Queries, commanderID, config)
+	state, err := activityState(tx.ctx, tx.Queries, tx.commanderID, config)
 	if err != nil {
 		return err
 	}
@@ -367,7 +340,7 @@ func (game *Game) startBossRush(ctx context.Context, commanderID uint32, config 
 		return errRefused // today's wins of an S.P series are used up
 	}
 	surfaceIDs := req.GetArgList()
-	fleets, err := bossRushFleets(ctx, game.DB.Queries, commanderID, config.ID, append(slices.Clone(surfaceIDs), submarineFleet)...)
+	fleets, err := bossRushFleets(tx.ctx, tx.Queries, tx.commanderID, config.ID, append(slices.Clone(surfaceIDs), submarineFleet)...)
 	if err != nil {
 		return err
 	}
@@ -380,7 +353,7 @@ func (game *Game) startBossRush(ctx context.Context, commanderID uint32, config 
 			return errRefused
 		}
 	}
-	owned, err := shipsByID(ctx, game.DB.Queries, commanderID, all)
+	owned, err := shipsByID(tx.ctx, tx.Queries, tx.commanderID, all)
 	if err != nil {
 		return err
 	}
@@ -388,19 +361,38 @@ func (game *Game) startBossRush(ctx context.Context, commanderID uint32, config 
 		return errRefused
 	}
 	run := &bossRushRun{
-		activity: config.ID, series: series, expeditions: row.Expedition, multi: multi,
-		limit: row.UseOilLimit, ex: ex, startedAt: time.Now(),
+		activity: config.ID, series: series, multi: multi, startedAt: time.Now(),
+		bossRushProgress: bossRushProgress{Expeditions: row.Expedition},
 	}
 	if len(req.GetArgList2()) != 0 {
 		// the client sends the submarine fleet only when it has ships
-		run.submarine = fleets[len(surfaceIDs)]
+		run.Submarine = fleets[len(surfaceIDs)]
 	}
 	for i := 0; i < battles; i++ {
-		run.surface = append(run.surface, fleets[min(i, len(surfaceIDs)-1)])
+		run.Surface = append(run.Surface, fleets[min(i, len(surfaceIDs)-1)])
+	}
+	price, err := rushTicketCost(config.ID, series)
+	if err != nil {
+		return err
+	}
+	if price > 0 {
+		// The commander may have switched archives since the handler's lookup.
+		open, err := tx.rushActivityRunning(config.ID, run.startedAt)
+		if err != nil {
+			return err
+		}
+		if !open {
+			return errRefused
+		}
+		if err := tx.payRemasterTickets(price, 1); err != nil {
+			return err
+		}
 	}
 	// one round at a time: a new one replaces an unfinished or unclaimed one
-	setBossRushRun(commanderID, run)
-	return nil
+	if err := tx.ClearBossRushBeginning(tx.ctx, tx.commanderID); err != nil {
+		return err
+	}
+	return tx.saveBossRush(run)
 }
 
 func fleetRange(base uint32, n int) []uint32 {
@@ -411,55 +403,70 @@ func fleetRange(base uint32, n int) []uint32 {
 	return ids
 }
 
-// beginBossRush is CS_40001 system 12: the next battle of the started round.
-// The fleet spends its entry oil and morale as in a daily stage.
+// CS_40001. Only a successful start spends oil and morale, once per battle.
 func (game *Game) beginBossRush(client *connection.Client, req *protobuf.CS_40001) error {
-	ctx := context.Background()
-	deny := func(err error) error { return client.Send(&protobuf.SC_40002{Result: result(err)}) }
-	run := bossRushRunOf(client.CommanderID)
-	ships := req.GetShipIdList()
-	if run == nil || run.begun || run.done || req.GetSystem() != run.system() || req.GetData() != run.expeditions[run.index] || len(ships) == 0 ||
-		len(slices.Compact(slices.Sorted(slices.Values(ships)))) != len(ships) {
-		return deny(errRefused)
-	}
-	for _, id := range ships {
-		if !slices.Contains(run.surface[run.index], id) {
-			return deny(errRefused)
-		}
-	}
-	byID, err := shipsByID(ctx, game.DB.Queries, client.CommanderID, ships)
-	if err != nil {
-		return err
-	}
-	if len(byID) != len(ships) {
-		return deny(errRefused)
-	}
-	if run.ex {
-		// battle_cost_template 13: no oil, no morale
-		run.begun, run.startOil = true, 0
-		return client.Send(&protobuf.SC_40002{Result: result(nil), Key: proto.Uint32(rand.Uint32N(10000))})
-	}
-	start := battleStartOil(byID)
-	err = game.tx(ctx, client, func(tx *Tx) error {
-		if err := tx.SpendResource(ResourceOil, start); err != nil {
+	err := game.tx(context.Background(), client, func(tx *Tx) error {
+		run, err := tx.bossRush()
+		if err != nil {
 			return err
 		}
-		for _, ship := range byID {
-			ship.Energy -= min(ship.Energy, battleConsumeEnergy)
-			if err := saveShipBattleState(ctx, tx.Queries, ship); err != nil {
+		ships := req.GetShipIdList()
+		if run.PendingID != 0 || !run.matches(req.GetSystem(), req.GetData()) || !run.validSurface(ships) {
+			return errRefused
+		}
+		byID, err := shipsByID(tx.ctx, tx.Queries, tx.commanderID, ships)
+		if err != nil {
+			return err
+		}
+		if len(byID) != len(ships) {
+			return errRefused
+		}
+		var start uint32
+		if !run.ex {
+			start = battleStartOil(byID)
+			if err := tx.SpendResource(ResourceOil, start); err != nil {
 				return err
 			}
+			for _, ship := range byID {
+				ship.Energy -= min(ship.Energy, battleConsumeEnergy)
+				if err := saveShipBattleState(tx.ctx, tx.Queries, ship); err != nil {
+					return err
+				}
+			}
 		}
-		return nil
+		data, err := json.Marshal(ships)
+		if err != nil {
+			return err
+		}
+		run.PendingID, err = tx.CreateBossRushBeginning(tx.ctx, db.CreateBossRushBeginningParams{
+			CommanderID: tx.commanderID, System: req.GetSystem(), Target: req.GetData(),
+			Ships: string(data), StartOil: start,
+		})
+		if err != nil {
+			return err
+		}
+		return tx.saveBossRush(run)
 	})
 	if errors.Is(err, ErrNotEnough) || refused(err) {
-		return deny(errRefused)
+		return client.Send(&protobuf.SC_40002{Result: result(errRefused)})
 	}
 	if err != nil {
 		return err
 	}
-	run.begun, run.startOil = true, start
 	return client.Send(&protobuf.SC_40002{Result: result(nil), Key: proto.Uint32(rand.Uint32N(10000))})
+}
+
+func (run *bossRushRun) validSurface(ships []uint32) bool {
+	team := run.Surface[len(run.Results)]
+	if len(ships) == 0 || len(ships) > len(team) {
+		return false
+	}
+	for i, id := range ships {
+		if !slices.Contains(team, id) || slices.Contains(ships[:i], id) {
+			return false
+		}
+	}
+	return true
 }
 
 // bossRushEndOil is the end oil a won battle owes (ConcludeEXP): each team's
@@ -477,52 +484,44 @@ func bossRushEndOil(limit []uint32, start uint32, surface, submarine uint32) uin
 // tasks. A lost battle, or the last won one, ends the round; the round's award
 // waits for cmd 2.
 func (game *Game) finishBossRush(client *connection.Client, req *protobuf.CS_40003) error {
-	ctx, now := context.Background(), time.Now()
-	deny := func(err error) error { return client.Send(&protobuf.SC_40004{Result: result(err)}) }
-	run := bossRushRunOf(client.CommanderID)
-	if run == nil || !run.begun || run.done || req.GetSystem() != run.system() || req.GetData() != run.expeditions[run.index] || len(req.GetStatistics()) == 0 {
-		return deny(errRefused)
-	}
-	expedition, known := expeditionTemplates[req.GetData()]
-	if !known {
-		return deny(errRefused)
-	}
-	statShips := make([]uint32, len(req.GetStatistics()))
-	for i, stat := range req.GetStatistics() {
-		statShips[i] = stat.GetShipId()
-		if !slices.Contains(run.surface[run.index], statShips[i]) && !slices.Contains(run.submarine, statShips[i]) {
-			return deny(errRefused)
+	var reply *protobuf.SC_40004
+	var settlement *protobuf.SC_40009
+	err := game.tx(context.Background(), client, func(tx *Tx) error {
+		run, err := tx.bossRush()
+		if err != nil {
+			return err
 		}
-	}
-	byID, err := shipsByID(ctx, game.DB.Queries, client.CommanderID, statShips)
-	if err != nil {
-		return err
-	}
-	if run.ex {
-		return game.finishBossRushEX(client, req, run, statShips, byID)
-	}
-	commander, err := game.DB.GetCommander(ctx, client.CommanderID)
-	if err != nil {
-		return err
-	}
-	score := min(req.GetScore(), scoreS)
-	win := score > scoreC
-	mvp := battleMVP(req.GetStatistics(), byID)
-	flagship := uint32(0)
-	if first := statShips[0]; slices.Contains(run.surface[run.index], first) {
-		flagship = first
-	}
-	ships := settleBattleShips(req.GetStatistics(), byID, func(ship db.Ship) uint32 {
-		return shipBattleExp(expedition, 1, score, ship, ship.ID == flagship, ship.ID == mvp)
-	}, win, flagship, mvp)
-	reply := &protobuf.SC_40004{
-		Result:      result(nil),
-		Mvp:         proto.Uint32(mvp),
-		ShipExpList: ships.exps,
-		PlayerExp:   proto.Uint32(playerBattleExp(expedition, score, uint32(len(ships.updated)), commander.Level)),
-	}
-	err = game.tx(ctx, client, func(tx *Tx) error {
-		tx.event(ships.events...)
+		if run.PendingID == 0 || !run.matches(req.GetSystem(), req.GetData()) {
+			return errRefused
+		}
+		start, err := tx.consumeBossRushStart(run, req.GetSystem(), req.GetData())
+		if err != nil {
+			return err
+		}
+		ids, err := run.battleShips(start.Ships, req.GetStatistics())
+		if err != nil {
+			return err
+		}
+		byID, err := shipsByID(tx.ctx, tx.Queries, tx.commanderID, ids)
+		if err != nil {
+			return err
+		}
+		if len(byID) != len(ids) {
+			return errRefused
+		}
+		score := min(req.GetScore(), scoreS)
+		win := score > scoreC
+		mvp := battleMVP(req.GetStatistics(), byID)
+		reply = &protobuf.SC_40004{Result: result(nil), Mvp: proto.Uint32(mvp), PlayerExp: proto.Uint32(0)}
+		if run.ex {
+			for _, id := range ids {
+				reply.ShipExpList = append(reply.ShipExpList, &protobuf.SHIP_EXP{
+					ShipId: proto.Uint32(id), Exp: proto.Uint32(0), Intimacy: proto.Uint32(maxIntimacy),
+				})
+			}
+		} else if err := tx.settleRushShips(run, req, reply, byID, score, start.StartOil); err != nil {
+			return err
+		}
 		if win {
 			tx.event(TaskEvent{SubType: TaskSubWin, Count: 1})
 			if score >= scoreA {
@@ -531,24 +530,84 @@ func (game *Game) finishBossRush(client *connection.Client, req *protobuf.CS_400
 			if score >= scoreS {
 				tx.event(TaskEvent{SubType: TaskSubWinS, Count: 1})
 			}
-		}
-		if ships.techLevel {
-			tx.techPointsChanged()
-		}
-		for _, ship := range ships.updated {
-			if err := saveShipBattleState(ctx, tx.Queries, ship); err != nil {
-				return err
+			if run.ex {
+				tx.event(TaskEvent{SubType: TaskSubBossRushEXWin, Target: uint32(len(run.Results) + 1), Count: 1})
 			}
 		}
-		if err := tx.addClassProficiency(ships.proficiency, now); err != nil {
-			return err
+		run.Lost = !win
+		run.Results = append(run.Results, reply)
+		if run.done() {
+			settlement = &protobuf.SC_40009{Re40004: run.Results, System: proto.Uint32(run.system()), Arg1: proto.Uint32(run.series)}
 		}
-		return addCommanderExp(tx, reply.GetPlayerExp())
+		return tx.saveBossRush(run)
 	})
 	if refused(err) {
-		return deny(err)
+		return client.Send(&protobuf.SC_40004{Result: result(err)})
 	}
 	if err != nil {
+		return err
+	}
+	if settlement != nil {
+		if err := client.PushAfterReply(settlement); err != nil {
+			return err
+		}
+	}
+	return client.Send(reply)
+}
+
+// The start lists the deployed surface ships. Only the round's submarines
+// may join them, and each participant must appear exactly once.
+func (run *bossRushRun) battleShips(saved string, stats []*protobuf.STATISTICSINFO) ([]uint32, error) {
+	var surface []uint32
+	if json.Unmarshal([]byte(saved), &surface) != nil || !run.validSurface(surface) {
+		return nil, errRefused
+	}
+	if len(stats) < len(surface) || len(stats) > len(surface)+len(run.Submarine) {
+		return nil, errRefused
+	}
+	ids := make([]uint32, len(stats))
+	for i, stat := range stats {
+		id := stat.GetShipId()
+		if slices.Contains(ids[:i], id) || (!slices.Contains(surface, id) && !slices.Contains(run.Submarine, id)) {
+			return nil, errRefused
+		}
+		ids[i] = id
+	}
+	for _, id := range surface {
+		if !slices.Contains(ids, id) {
+			return nil, errRefused
+		}
+	}
+	return ids, nil
+}
+
+func (tx *Tx) settleRushShips(run *bossRushRun, req *protobuf.CS_40003, reply *protobuf.SC_40004, byID map[uint32]db.Ship, score, startOil uint32) error {
+	commander, err := tx.GetCommander(tx.ctx, tx.commanderID)
+	if err != nil {
+		return err
+	}
+	expedition := expeditionTemplates[req.GetData()]
+	win, mvp := score > scoreC, reply.GetMvp()
+	flagship := uint32(0)
+	if first := req.GetStatistics()[0].GetShipId(); slices.Contains(run.Surface[len(run.Results)], first) {
+		flagship = first
+	}
+	ships := settleBattleShips(req.GetStatistics(), byID, expedition, 1, score, flagship, mvp, time.Now())
+	reply.ShipExpList = ships.exps
+	reply.PlayerExp = proto.Uint32(playerBattleExp(expedition, score, uint32(len(ships.updated)), commander.Level))
+	tx.event(ships.events...)
+	if ships.techLevel {
+		tx.techPointsChanged()
+	}
+	for _, ship := range ships.updated {
+		if err := saveShipBattleState(tx.ctx, tx.Queries, ship); err != nil {
+			return err
+		}
+	}
+	if err := tx.addClassProficiency(ships.proficiency, time.Now()); err != nil {
+		return err
+	}
+	if err := addCommanderExp(tx, reply.GetPlayerExp()); err != nil {
 		return err
 	}
 	if win {
@@ -560,70 +619,9 @@ func (game *Game) finishBossRush(client *connection.Client, req *protobuf.CS_400
 				surface[id] = ship
 			}
 		}
-		run.endOil += bossRushEndOil(run.limit, run.startOil, battleEndOil(surface), battleEndOil(submarine))
+		run.EndOil += bossRushEndOil(run.limit, startOil, battleEndOil(surface), battleEndOil(submarine))
 	}
-	return endBossRushBattle(client, run, reply, win)
-}
-
-// endBossRushBattle keeps a finished battle's reply, moves the round on (a loss
-// or the last win ends it, with the SC_40009 the client reads at cmd 2, pushed
-// after the reply it takes the score from) and sends the reply.
-func endBossRushBattle(client *connection.Client, run *bossRushRun, reply *protobuf.SC_40004, win bool) error {
-	run.results = append(run.results, reply)
-	run.begun = false
-	switch {
-	case !win:
-		run.done, run.won = true, false
-	case run.index+1 >= len(run.expeditions):
-		run.done, run.won = true, true
-	default:
-		run.index++
-	}
-	if run.done {
-		settlement := &protobuf.SC_40009{Re40004: run.results, System: proto.Uint32(run.system()), Arg1: proto.Uint32(run.series)}
-		if err := client.PushAfterReply(settlement); err != nil {
-			return err
-		}
-	}
-	return client.Send(reply)
-}
-
-// finishBossRushEX is CS_40003 system 13 (补丁 91): battle_cost_template 13
-// gives no ship or commander exp and no affinity, so the ships are listed with
-// exp 0 and intimacy 10000 and nothing is saved; a win counts for the tasks,
-// the sub_type 108 ones with the battle's number in the round.
-func (game *Game) finishBossRushEX(client *connection.Client, req *protobuf.CS_40003, run *bossRushRun, statShips []uint32, byID map[uint32]db.Ship) error {
-	ctx := context.Background()
-	score := min(req.GetScore(), scoreS)
-	win := score > scoreC
-	mvp := battleMVP(req.GetStatistics(), byID)
-	reply := &protobuf.SC_40004{Result: result(nil), Mvp: proto.Uint32(mvp), PlayerExp: proto.Uint32(0)}
-	for _, id := range statShips {
-		if _, ok := byID[id]; !ok {
-			continue
-		}
-		reply.ShipExpList = append(reply.ShipExpList, &protobuf.SHIP_EXP{ShipId: proto.Uint32(id), Exp: proto.Uint32(0), Intimacy: proto.Uint32(maxIntimacy)})
-	}
-	if win {
-		err := game.tx(ctx, client, func(tx *Tx) error {
-			tx.event(TaskEvent{SubType: TaskSubWin, Count: 1})
-			if score >= scoreA {
-				tx.event(TaskEvent{SubType: TaskSubWinA, Count: 1})
-			}
-			if score >= scoreS {
-				tx.event(TaskEvent{SubType: TaskSubWinS, Count: 1})
-			}
-			tx.event(TaskEvent{SubType: TaskSubBossRushEXWin, Target: uint32(run.index + 1), Count: 1})
-			return nil
-		})
-		if refused(err) {
-			return client.Send(&protobuf.SC_40004{Result: result(err)})
-		}
-		if err != nil {
-			return err
-		}
-	}
-	return endBossRushBattle(client, run, reply, win)
+	return nil
 }
 
 // claimBossRush is cmd 2: a cleared round pays its awards and the end oil of its
@@ -636,8 +634,8 @@ func (tx *Tx) claimBossRush(config activityConfig, run *bossRushRun) ([]*protobu
 	if !ok {
 		return nil, errRefused
 	}
-	if err := tx.SpendResource(ResourceOil, run.endOil); errors.Is(err, ErrNotEnough) {
-		logger.WithFields("BossRush", logger.FieldValue("oil", run.endOil)).Warn("not enough oil left for the end of a boss rush round")
+	if err := tx.SpendResource(ResourceOil, run.EndOil); errors.Is(err, ErrNotEnough) {
+		logger.WithFields("BossRush", logger.FieldValue("oil", run.EndOil)).Warn("not enough oil left for the end of a boss rush round")
 	} else if err != nil {
 		return nil, err
 	}

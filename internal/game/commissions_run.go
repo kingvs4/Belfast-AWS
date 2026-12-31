@@ -493,7 +493,9 @@ func (game *Game) handleFinishCommission(client *connection.Client, req *protobu
 				return err
 			}
 		}
-		tx.event(TaskEvent{SubType: TaskSubCommission, Count: 1})
+		if err := tx.countCommission(); err != nil {
+			return err
+		}
 		if err := tx.DeleteCommission(tx.ctx, db.DeleteCommissionParams{CommanderID: tx.commanderID, CollectionID: req.GetId()}); err != nil {
 			return err
 		}

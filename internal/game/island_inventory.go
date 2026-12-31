@@ -188,6 +188,7 @@ func (game *Game) handleIslandUpgrade(client *connection.Client, req *protobuf.C
 		for _, ability := range gamedata.IDs(config.AbilityDrop) {
 			drops = addDrop(drops, dropTypeIslandAbility, ability, 1)
 		}
+		drops = state.withFirstBerth(drops)
 		reply.DropList = drops
 		return tx.grantDrops(drops)
 	})

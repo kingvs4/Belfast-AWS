@@ -10,8 +10,8 @@ import (
 )
 
 const addChapterAutoBattle = `-- name: AddChapterAutoBattle :exec
-INSERT INTO chapter_auto_battles (commander_id, seq, type, chapter_id, finish_at, ticket_expire_at, seconds)
-VALUES (?, ?, ?, ?, ?, ?, ?)
+INSERT INTO chapter_auto_battles (commander_id, seq, type, chapter_id, finish_at, ticket_expire_at, seconds, rush_paid)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type AddChapterAutoBattleParams struct {
@@ -22,6 +22,7 @@ type AddChapterAutoBattleParams struct {
 	FinishAt       int64
 	TicketExpireAt int64
 	Seconds        uint32
+	RushPaid       uint32
 }
 
 func (q *Queries) AddChapterAutoBattle(ctx context.Context, arg AddChapterAutoBattleParams) error {
@@ -33,6 +34,7 @@ func (q *Queries) AddChapterAutoBattle(ctx context.Context, arg AddChapterAutoBa
 		arg.FinishAt,
 		arg.TicketExpireAt,
 		arg.Seconds,
+		arg.RushPaid,
 	)
 	return err
 }
@@ -117,7 +119,7 @@ func (q *Queries) GetChapterAutoState(ctx context.Context, commanderID uint32) (
 }
 
 const listChapterAutoBattles = `-- name: ListChapterAutoBattles :many
-SELECT commander_id, seq, type, chapter_id, finish_at, ticket_expire_at, seconds FROM chapter_auto_battles WHERE commander_id = ? ORDER BY seq
+SELECT commander_id, seq, type, chapter_id, finish_at, ticket_expire_at, seconds, rush_paid FROM chapter_auto_battles WHERE commander_id = ? ORDER BY seq
 `
 
 func (q *Queries) ListChapterAutoBattles(ctx context.Context, commanderID uint32) ([]ChapterAutoBattle, error) {
@@ -137,6 +139,7 @@ func (q *Queries) ListChapterAutoBattles(ctx context.Context, commanderID uint32
 			&i.FinishAt,
 			&i.TicketExpireAt,
 			&i.Seconds,
+			&i.RushPaid,
 		); err != nil {
 			return nil, err
 		}

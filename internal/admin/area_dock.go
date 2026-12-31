@@ -22,6 +22,7 @@ func (server *Server) registerDock(api apiFunc) {
 	api("DELETE /api/commanders/{id}/dock/{ship}", server.handleRemoveShip)
 	api("POST /api/commanders/{id}/dock/{ship}/strength", server.handleMaxShipStrength)
 	api("POST /api/commanders/{id}/dock/strength", server.handleMaxDockStrength)
+	api("POST /api/commanders/{id}/dock/batch", server.handleDockBatch)
 	api("POST /api/commanders/{id}/dock/gear", server.handleDockGear)
 	api("GET /api/commanders/{id}/fleets", server.handleFleets)
 	api("POST /api/commanders/{id}/fleets/{fleet}", server.handleEditFleet)
@@ -428,6 +429,25 @@ func (server *Server) shipDetail(r *http.Request, commanderID, shipID uint32) (a
 		out.Stats = append(out.Stats, shipStat(stat))
 	}
 	return out, nil
+}
+
+// handleDockBatch updates the selected ship instances. Omit locked to keep it.
+func (server *Server) handleDockBatch(r *http.Request) (any, error) {
+	commander, err := server.commander(r)
+	if err != nil {
+		return nil, err
+	}
+	var body struct {
+		IDs    []uint32 `json:"ids"`
+		Locked *bool    `json:"locked"`
+	}
+	if err := readJSON(r, &body); err != nil {
+		return nil, err
+	}
+	if _, err := server.Game.SetDockShipsLocked(r.Context(), commander.ID, body.IDs, body.Locked); err != nil {
+		return nil, err
+	}
+	return map[string]bool{"ok": true}, nil
 }
 
 // handleEditShip saves an edit of a ship, kicking the commander first; the

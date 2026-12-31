@@ -158,7 +158,7 @@ func permanentState(ctx context.Context, queries *db.Queries, commanderID uint32
 
 // handlePermanentStart answers ActivityPermanentStartCommand (CS_11206):
 // the mini-event picked in the gallery, or the boss rush archive picked in
-// the War Archives, starts from scratch and becomes one of the commander's
+// the War Archives, becomes one of the commander's
 // activities (SC_11201 before the reply: the client opens its page as soon
 // as SC_11207 comes, ActivityMainScene:verifyTabs). One runs at a time per
 // type: the client stops the boss rush archive running first
@@ -191,6 +191,13 @@ func (game *Game) handlePermanentStart(client *connection.Client, req *protobuf.
 		}
 		state := newActivityStateAt(config, now)
 		state.CommanderID = client.CommanderID
+		if kind == permanentTypeRemaster && config.Type == activityTypeBossRush {
+			// Reopening an archive needs the cleared series for the next battle.
+			state, err = activityState(ctx, tx.Queries, client.CommanderID, config)
+			if err != nil {
+				return err
+			}
+		}
 		if err := tx.SaveActivity(ctx, db.SaveActivityParams(state)); err != nil {
 			return err
 		}

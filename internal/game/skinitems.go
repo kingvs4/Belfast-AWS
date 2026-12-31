@@ -2,6 +2,8 @@ package game
 
 import (
 	"encoding/json"
+	"maps"
+	"math"
 	"math/rand/v2"
 	"slices"
 	"time"
@@ -201,4 +203,73 @@ func (tx *Tx) useSkinTrial(id, count uint32, arg []uint32, use itemUse) error {
 		return err
 	}
 	return tx.SetSkin(tx.ctx, db.SetSkinParams{CommanderID: tx.commanderID, SkinID: goods.target, EndTime: now.Unix() + goods.TimeSecond})
+}
+
+// openWeightedSkinBox handles a usage_drop gift with a weighted virtual
+// skin in its first display slot. Unlike usageRandomSkin, owning a skin
+// does not change its odds. A permanent duplicate pays its full list price
+// in free gems, even when the shop is closed or running a discount.
+func (tx *Tx) openWeightedSkinBox(pack dropPack, count uint32, extras [][]uint32) ([]*protobuf.DROPINFO, error) {
+	// Validate every outcome before the draw. A bad row must not change the
+	// odds of the other skins or award just the fixed part of the box.
+	var weight, maxReward uint64
+	for _, group := range pack.Groups {
+		if group.Weight == 0 || len(group.Pool) != 1 {
+			return nil, errRefused
+		}
+		entry := group.Pool[0]
+		if len(entry) != 3 || entry[0] != dropTypeSkin || entry[2] != 1 || !storableDrop(dropTypeSkin, entry[1]) {
+			return nil, errRefused
+		}
+		goods, ok := skinPackGoods(entry[1])
+		if !ok || goods.target != entry[1] || (goods.ResourceType != ResourceGem && goods.ResourceType != ResourceFreeGem) {
+			return nil, errRefused
+		}
+		weight += uint64(group.Weight)
+		maxReward = max(maxReward, uint64(goods.ResourceNum))
+	}
+	if weight != 10000 || len(pack.Fixed) != 0 {
+		return nil, errRefused
+	}
+	for _, extra := range extras {
+		if len(extra) != 3 || extra[2] == 0 || (extra[0] != dropTypeItem && extra[0] != dropTypeResource) || !storableDrop(extra[0], extra[1]) {
+			return nil, errRefused
+		}
+		maxReward += uint64(extra[2])
+	}
+	// Count is client supplied. Bound merged quantities and spend in the
+	// caller's transaction before doing work proportional to the request.
+	if maxReward > math.MaxUint32/uint64(count) {
+		return nil, errRefused
+	}
+	if err := tx.SpendItem(pack.SkinBox, count); err != nil {
+		return nil, err
+	}
+	owned, err := ownedSkins(tx.ctx, tx.Queries, tx.commanderID, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	maps.DeleteFunc(owned, func(_ uint32, end int64) bool { return end != 0 })
+	var drops []*protobuf.DROPINFO
+	for _, draw := range pack.draw(count) {
+		// draw merges equal skins. Keep at most the first copy, including
+		// upgrades from a trial, and count change-skin variants as one.
+		id, copies := draw.GetId(), draw.GetNumber()
+		if !hasSkin(owned, id) {
+			drops = append(drops, dropInfo(dropTypeSkin, id, 1))
+			owned[id] = 0
+			copies--
+		}
+		if copies > 0 {
+			goods, _ := skinPackGoods(id)
+			drops = mergeDrop(drops, dropTypeResource, ResourceFreeGem, copies*uint32(goods.ResourceNum))
+		}
+	}
+	for _, extra := range extras {
+		drops = mergeDrop(drops, extra[0], extra[1], extra[2]*count)
+	}
+	if err := tx.grantDrops(drops); err != nil {
+		return nil, err
+	}
+	return drops, nil
 }

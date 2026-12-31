@@ -537,6 +537,9 @@ func (game *Game) handleWorldSubmitTask(client *connection.Client, req *protobuf
 		}
 		task.Progress = progress
 		task.SubmitTime = uint32(now.Unix())
+		if config.ServerType == worldTaskServerPort {
+			tx.metaEvents = append(tx.metaEvents, TaskEvent{SubType: metaPortTask, Count: 1})
+		}
 		if slices.ContainsFunc(worldTaskSettings.dailyPool, func(entry worldDailyPoolEntry) bool {
 			return entry.task == task.ID
 		}) {

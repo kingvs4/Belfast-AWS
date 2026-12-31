@@ -154,6 +154,14 @@ func (game *Game) playerInfo(ctx context.Context, commander db.Commander, ships 
 	if err != nil {
 		return nil, err
 	}
+	records, err := commanderRecords(ctx, game.DB.Queries, commander.ID)
+	if err != nil {
+		return nil, err
+	}
+	illus, err := cgPaintings(ctx, game.DB.Queries, commander.ID)
+	if err != nil {
+		return nil, err
+	}
 	characters := make([]*protobuf.KVDATA, len(secretaries))
 	for i, secretary := range secretaries {
 		characters[i] = &protobuf.KVDATA{Key: proto.Uint32(secretary.ShipID), Value: proto.Uint32(secretary.PhantomID)}
@@ -163,6 +171,12 @@ func (game *Game) playerInfo(ctx context.Context, commander db.Commander, ships 
 		Name:               proto.String(commander.Name),
 		Level:              proto.Uint32(commander.Level),
 		Exp:                proto.Uint32(commander.Exp),
+		AttackCount:        proto.Uint32(records.Attacks),
+		WinCount:           proto.Uint32(records.Wins),
+		PvpAttackCount:     proto.Uint32(records.Exercises),
+		PvpWinCount:        proto.Uint32(records.ExerciseWins),
+		CollectAttackCount: proto.Uint32(records.Commissions),
+		MaxRank:            proto.Uint32(records.BestRank),
 		ResourceList:       resourceList(resources),
 		Adv:                proto.String(commander.Manifesto),
 		Character:          characters,
@@ -182,6 +196,7 @@ func (game *Game) playerInfo(ctx context.Context, commander db.Commander, ships 
 		LoadingPicOpenFlag: proto.Uint32(boolFlag(look.LoadingPicOpen)),
 		LoadingPicIdList_1: look.GalleryPics,
 		LoadingPicIdList_2: look.MangaPics,
+		Illus:              illus,
 		NewGuideIndex:      proto.Uint32(commander.NewGuideIndex),
 		StoryList:          stories,
 		FlagList:           flags,

@@ -73,6 +73,7 @@ const (
 type islandShipConfig struct {
 	AttItem         [][]uint32          `json:"att_item"`
 	ExtraMax        [][]json.RawMessage `json:"extra_max"` // [attr, [cap, unlocked cap]]
+	InviteItem      uint32              `json:"invite_item"`
 	GiftID          []uint32            `json:"gift_id"`
 	Power           uint32              `json:"power"`
 	PowerRecover    uint32              `json:"power_recover"`
@@ -652,18 +653,25 @@ func (game *Game) handleIslandShipExpBook(client *connection.Client, req *protob
 }
 
 // handleIslandShipInvite answers IslandInviteShipCommand (CS_21609): an
-// invitation (ship_sys.invite_list) becomes the character, sent whole in
-// the reply (newIslandShip).
+// invitation or a researched permission letter becomes the character.
+// An existing invitation takes precedence and does not consume a letter.
 func (game *Game) handleIslandShipInvite(client *connection.Client, req *protobuf.CS_21609) error {
 	var ship *protobuf.PB_ISLAND_SHIP
 	id := req.GetShipId()
 	ret, err := game.islandShipTx(client, func(tx *Tx, state *islandState, now time.Time) error {
 		ships := state.public().ShipSys
 		config, ok := islandShipConfigs[id]
-		if !ok || id == islandNpcShipID || !slices.Contains(ships.InviteList, id) || state.islandShip(id) != nil {
+		if !ok || id == islandNpcShipID || state.islandShip(id) != nil {
 			return errRefused
 		}
-		ships.InviteList = slices.DeleteFunc(ships.InviteList, func(other uint32) bool { return other == id })
+		if slices.Contains(ships.InviteList, id) {
+			ships.InviteList = slices.DeleteFunc(ships.InviteList, func(other uint32) bool { return other == id })
+		} else {
+			letter := productionTechLetters[id]
+			if letter == 0 || state.takeIslandItem(letter, 1) != nil {
+				return errRefused
+			}
+		}
 		ship = newIslandShip(id, config, now)
 		ships.ShipList = append(ships.ShipList, ship)
 		if config.skillUnlocked(ship) {

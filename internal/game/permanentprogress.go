@@ -3,6 +3,8 @@ package game
 import (
 	"cmp"
 	"context"
+	"database/sql"
+	"errors"
 	"slices"
 
 	"google.golang.org/protobuf/proto"
@@ -27,7 +29,13 @@ func permanentProgress(ctx context.Context, queries *db.Queries, commanderID uin
 	}
 	var progress []*protobuf.KVDATA
 	for activity, byList := range lists {
+		if permanentType(activity) != permanentTypeRemaster {
+			continue
+		}
 		for _, entry := range byList[permanentProgressList] {
+			if entry.GetKey() != 0 {
+				continue
+			}
 			progress = append(progress, &protobuf.KVDATA{Key: proto.Uint32(activity), Value: proto.Uint32(entry.GetValue())})
 		}
 	}
@@ -54,7 +62,20 @@ func (game *Game) handleRecordPermanentProgress(client *connection.Client, req *
 	return client.Send(&protobuf.SC_11217{Result: result(err)})
 }
 
-// recordPermanentProgress keeps progress as the archive's best.
+// BossRushChapterRemasterHelper.GetProgress takes the highest mapped
+// percentage cleared in either single-team or multi-team mode.
+func (archive remasterConfig) earnedProgress(kept bossRushState) uint32 {
+	var best uint32
+	for i, series := range archive.ConfigData {
+		if series != 0 && i < len(archive.ChapterProgress) && kept.cleared(series) {
+			best = max(best, archive.ChapterProgress[i])
+		}
+	}
+	return best
+}
+
+// recordPermanentProgress accepts repeats of a saved best, including old
+// saves without series history. Only settled battles can raise that best.
 func (tx *Tx) recordPermanentProgress(id, progress uint32) error {
 	if permanentType(id) != permanentTypeRemaster || progress == 0 {
 		return errRefused
@@ -65,10 +86,22 @@ func (tx *Tx) recordPermanentProgress(id, progress uint32) error {
 	}
 	best := uint32(0)
 	for _, entry := range lists[id][permanentProgressList] {
-		best = max(best, entry.GetValue())
+		if entry.GetKey() == 0 {
+			best = max(best, entry.GetValue())
+		}
 	}
 	if progress <= best {
 		return nil
+	}
+	state, err := tx.GetActivity(tx.ctx, db.GetActivityParams{CommanderID: tx.commanderID, ActivityID: id})
+	if errors.Is(err, sql.ErrNoRows) {
+		return errRefused
+	}
+	if err != nil {
+		return err
+	}
+	if progress != rushArchives[id].earnedProgress(readBossRushState(state)) {
+		return errRefused
 	}
 	// AddActivityKeyValue adds to the stored value: the step up
 	return tx.AddActivityKeyValue(tx.ctx, db.AddActivityKeyValueParams{

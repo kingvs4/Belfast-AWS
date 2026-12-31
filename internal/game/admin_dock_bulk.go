@@ -156,3 +156,48 @@ func (game *Game) EditDockGear(ctx context.Context, commanderID uint32, gear map
 		return nil
 	})
 }
+
+// SetDockShipsLocked applies only the lock field. A full editShip also
+// recalculates level limits and skins, which a lock request must leave alone.
+func (game *Game) SetDockShipsLocked(ctx context.Context, commanderID uint32, ids []uint32, locked *bool) (bool, error) {
+	if len(ids) == 0 {
+		return false, adminRefused("select at least one ship")
+	}
+	// An omitted field means keep. Check ownership without running the
+	// synchronization and push hooks of a write transaction.
+	if locked == nil {
+		return false, game.DB.InTx(ctx, func(q *db.Queries) error {
+			for _, id := range ids {
+				if _, err := adminShip(ctx, q, commanderID, id); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+	}
+	return game.AdminWrite(ctx, commanderID, func(tx *Tx) error {
+		inChapter, err := shipsInChapter(ctx, tx.Queries, commanderID)
+		if err != nil {
+			return err
+		}
+		for _, id := range ids {
+			ship, err := adminShip(ctx, tx.Queries, commanderID, id)
+			if err != nil {
+				return err
+			}
+			if inChapter[id] {
+				return adminRefused("ship %d is in the chapter being played", id)
+			}
+			if ship.Propose != 0 && !*locked {
+				return adminRefused("an oathed ship stays locked")
+			}
+			if ship.IsLocked == *locked {
+				continue
+			}
+			if err := tx.SetShipLocked(ctx, db.SetShipLockedParams{CommanderID: commanderID, ID: id, IsLocked: *locked}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}

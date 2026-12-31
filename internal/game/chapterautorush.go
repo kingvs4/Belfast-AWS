@@ -23,11 +23,8 @@ import (
 // ChapterAutoProxy:UpdateRecord) and from SC_13001's records at login, both
 // through GetFixTime, so it is stored raw like the campaign ones.
 //
-// Not done (待核): the War Archives tickets of a rerun's series
-// (BossRushChapterRemasterHelper.GetPermanentActivityTicketCost, whose Lua is
-// not in the client dump) are neither taken nor given back, and a finished
-// permit sortie gives no drops nor mission progress: nothing says what a
-// handed-over round drops.
+// Only permit sorties prepay archive tickets. Finished permit sorties
+// still give no drops or mission progress pending evidence of the awards.
 
 // ChapterAutoProxy.TYPE.RUSH
 const chapterAutoRush = 4
@@ -132,6 +129,13 @@ func (tx *Tx) startRushAuto(req *protobuf.CS_13012, now time.Time) ([]*protobuf.
 	if err != nil {
 		return nil, err
 	}
+	price, err := rushTicketCost(config.LinkID, id)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.payRemasterTickets(price, tickets); err != nil {
+		return nil, err
+	}
 	oil := config.OilLimit * tickets
 	fromStore := min(state.Oil, oil)
 	if err := tx.SpendResource(ResourceOil, oil-fromStore); err != nil {
@@ -154,6 +158,7 @@ func (tx *Tx) startRushAuto(req *protobuf.CS_13012, now time.Time) ([]*protobuf.
 		}
 		if i < uint32(len(expiries)) {
 			row.TicketExpireAt = expiries[i]
+			row.RushPaid = price
 		}
 		if err := tx.AddChapterAutoBattle(tx.ctx, db.AddChapterAutoBattleParams(row)); err != nil {
 			return nil, err
@@ -173,7 +178,7 @@ func (tx *Tx) endRushAuto(battles []db.ChapterAutoBattle, now time.Time) (*proto
 		return nil, err
 	}
 	reply := &protobuf.SC_13015{Result: result(nil), WorldAp: proto.Uint32(0)}
-	var classExp, refundSeconds, refundOil uint32
+	var classExp, refundSeconds, refundOil, refundTickets uint32
 	refunds := map[int64]uint32{}
 	var refundOrder []int64
 	for _, battle := range battles {
@@ -182,6 +187,8 @@ func (tx *Tx) endRushAuto(battles []db.ChapterAutoBattle, now time.Time) (*proto
 		if battle.FinishAt > now.Unix() {
 			refundSeconds += battle.Seconds
 			if ticket {
+				// Permit expiry affects only the permit. Pre-upgrade rows paid zero.
+				refundTickets += battle.RushPaid
 				refundOil += config.OilLimit
 				if battle.TicketExpireAt >= now.Unix() {
 					if refunds[battle.TicketExpireAt] == 0 {
@@ -193,6 +200,11 @@ func (tx *Tx) endRushAuto(battles []db.ChapterAutoBattle, now time.Time) (*proto
 			continue
 		}
 		classExp += config.ClassExp
+	}
+	if refundTickets > 0 {
+		if err := tx.addRemasterTickets(refundTickets); err != nil {
+			return nil, err
+		}
 	}
 	for _, expiry := range refundOrder {
 		reply.ChapterAutoTicketList = append(reply.ChapterAutoTicketList, &protobuf.CHAPTER_AUTO_TICKET{

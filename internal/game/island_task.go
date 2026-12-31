@@ -41,6 +41,7 @@ const (
 const (
 	IslandTargetRecycle  = 4  // hand over items (taken at submission)
 	islandTargetObtain   = 5  // island items obtained
+	islandTargetTech     = 8  // research a specified technology
 	IslandTargetTaskType = 23 // tasks of a type submitted
 )
 
@@ -48,7 +49,7 @@ const (
 var islandClientTargets = []uint32{1, 2, 36, 43}
 
 // IslandTaskTargetType.GetRuntimeTypes: targets the client counts from the
-// island itself; the server takes its word for them at submission.
+// island itself. Submission also checks item hand-ins and research.
 var islandRuntimeTargets = []uint32{4, 8, 9, 10, 11, 15, 16, 17, 18, 19, 20, 21, 22, 24, 30, 34, 35, 44, 45, 39, 54, 55, 56, 1001, 1002}
 
 // islandTaskConfig is an island_task row.
@@ -450,8 +451,8 @@ func (game *Game) handleIslandTaskUpdate(client *connection.Client, req *protobu
 }
 
 // submitIslandTask finishes a running task (IslandSubmitTaskCommand): its
-// targets the server counts must be reached (the runtime ones are the
-// client's word), the items it asks for are handed over, the rewards given
+// server-counted targets and required research must be complete,
+// the items it asks for are handed over, the rewards given
 // and the island experience added; it counts as a task of its type
 // submitted (IslandTaskTargetType.TASK_TYPE, the achievements'
 // FINISH_TYPE_TASK). The drops are returned for the reply.
@@ -467,6 +468,10 @@ func submitIslandTask(tx *Tx, state *islandState, id uint32) ([]*protobuf.DROPIN
 		case config.Type == IslandTargetRecycle && len(config.params) > 0:
 			if err := state.takeIslandItem(config.params[0], config.Num); err != nil {
 				return nil, err
+			}
+		case config.Type == islandTargetTech:
+			if len(config.params) != 1 || state.techFinished(config.params[0]) < config.Num {
+				return nil, errRefused
 			}
 		case slices.Contains(islandRuntimeTargets, config.Type):
 		case islandTaskProgress(running, target).GetTargetCount() < config.Num:

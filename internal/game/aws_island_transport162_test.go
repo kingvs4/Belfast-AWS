@@ -129,7 +129,7 @@ func (r transport162) cargo(t *testing.T) (uint32, uint32, uint32) {
 	a, b, prize := pool[0], pool[1], pool[2]
 	is146Edit(t, r.g, r.c, func(_ *Tx, s *islandState) error {
 		s.private().ItemList = []*protobuf.PB_ISLAND_ITEM{cargo162(a, 4), cargo162(b, 3)}
-		fillShipSlot(s.shipSlot(r.slot), []*protobuf.PB_ISLAND_ITEM{cargo162(a, 4), cargo162(b, 4)}, []*protobuf.PB_ISLAND_ITEM{cargo162(prize, 2)})
+		s.fillShipSlot(s.shipSlot(r.slot), []*protobuf.PB_ISLAND_ITEM{cargo162(a, 4), cargo162(b, 4)}, []*protobuf.PB_ISLAND_ITEM{cargo162(prize, 2)})
 		return nil
 	})
 	return a, b, prize
@@ -265,7 +265,7 @@ func TestIslandTransport162Exchange(t *testing.T) {
 		if len(pool) < 2 {
 			t.Fatal("need two loads")
 		}
-		fillShipSlot(s.shipSlot(r.slot), []*protobuf.PB_ISLAND_ITEM{cargo162(pool[0], 1), cargo162(pool[1], 1)}, s.shipSlot(r.slot).Reward)
+		s.fillShipSlot(s.shipSlot(r.slot), []*protobuf.PB_ISLAND_ITEM{cargo162(pool[0], 1), cargo162(pool[1], 1)}, s.shipSlot(r.slot).Reward)
 		s.shipSlot(r.slot).Cost[0].State = proto.Uint32(islandShipLoaded)
 		return nil
 	})

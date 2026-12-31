@@ -276,9 +276,7 @@ func (game *Game) finishActBoss(client *connection.Client, req *protobuf.CS_4000
 	if len(stats) > 0 {
 		flagship = stats[0].GetShipId()
 	}
-	ships := settleBattleShips(stats, byID, func(ship db.Ship) uint32 {
-		return shipBattleExp(expedition, 1, score, ship, ship.ID == flagship, ship.ID == mvp)
-	}, true, flagship, mvp)
+	ships := settleBattleShips(stats, byID, expedition, 1, score, flagship, mvp, now)
 	reply.ShipExpList = ships.exps
 	err = game.tx(ctx, client, func(tx *Tx) error {
 		state, err := activityState(tx.ctx, tx.Queries, tx.commanderID, config)

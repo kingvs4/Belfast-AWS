@@ -583,6 +583,12 @@ func (game *Game) finishDuel(client *connection.Client, req *protobuf.CS_40003) 
 			}
 		}
 		state.BestRank = max(state.BestRank, reached.ID)
+		// battle_cost_template[3].attack_count == 2 counts PvP separately.
+		if err := tx.addRecords(db.AddRecordsParams{
+			Exercises: 1, ExerciseWins: boolFlag(win), BestRank: state.BestRank,
+		}); err != nil {
+			return err
+		}
 
 		statShips := make([]uint32, len(req.GetStatistics()))
 		for i, stat := range req.GetStatistics() {

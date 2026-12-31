@@ -21,7 +21,7 @@ import (
 	"github.com/ggmolly/belfast/internal/protobuf"
 )
 
-// Operation Siren's ports: their shops (CS_33401 / CS_33403), the dock's
+// Operation Siren's ports: their shops (CS_33401 / CS_33403 / CS_33411), the dock's
 // repairs (CS_33407) and the fleet redeployment (CS_33409). Built from the
 // client's Lua and the world_* tables alone (no capture has the mode):
 // controller/command/world/worldport*command.lua, worldshiprepaircommand.lua,
@@ -384,96 +384,128 @@ func (game *Game) handleWorldPortReq(client *connection.Client, req *protobuf.CS
 	return client.Send(&protobuf.SC_33402{Port: info})
 }
 
-// CS_33403 shop types.
+// CS_33403 and CS_33411 shop types.
 const (
 	worldShopPort = 1 // WorldPortShoppingCommand, world_goods_data
 	worldShopNew  = 2 // WorldPortNewShoppingCommand, world_newshop_data
 )
 
-// handleWorldPortShopping answers WorldPortShoppingCommand (shop_type 1,
-// count 1, a goods of the active map's port) and WorldPortNewShoppingCommand
-// (shop_type 2, count of a world_newshop_data goods, up to its frequency
-// over the world's goods_list, once unlocked by unlock_num zones secured
-// without a port, WorldAtlas:GetPressingUnlockCount). The client takes the
-// price itself (reducePlayerOwn: world items from the world inventory) and
-// adds drop_list (PlayerConst.addTranDrop: world items into the world
-// inventory too); errors show errorTip("world_port_shopping_error_", result).
+// CS_33403 is the older single-item purchase. Both versions must pay for
+// the entire order before any of its rewards can be spent.
 func (game *Game) handleWorldPortShopping(client *connection.Client, req *protobuf.CS_33403) error {
-	ctx := context.Background()
+	list := []*protobuf.KVDATA{{Key: req.ShopId, Value: req.Count}}
+	drops, err := game.worldShopping(client, req.GetShopType(), list)
+	if err != nil && !refused(err) {
+		return err
+	}
+	return client.Send(&protobuf.SC_33404{Result: result(err), DropList: drops})
+}
+
+// WorldPortShoppingCommand and WorldPortNewShoppingCommand send a cart
+// keyed by goods id, with the purchase count as value. A successful 33412
+// makes the client spend the prices and apply drop_list immediately.
+func (game *Game) handleWorldPortShoppingList(client *connection.Client, req *protobuf.CS_33411) error {
+	drops, err := game.worldShopping(client, req.GetShopType(), req.GetGoodsList())
+	if err != nil && !refused(err) {
+		return err
+	}
+	return client.Send(&protobuf.SC_33412{Result: result(err), DropList: drops})
+}
+
+func (game *Game) worldShopping(client *connection.Client, shopType uint32, list []*protobuf.KVDATA) ([]*protobuf.DROPINFO, error) {
+	if len(list) == 0 || (shopType != worldShopPort && shopType != worldShopNew) {
+		return nil, errRefused
+	}
 	now := serverNow()
 	var drops []*protobuf.DROPINFO
-	err := game.tx(ctx, client, func(tx *Tx) error {
+	err := game.tx(context.Background(), client, func(tx *Tx) error {
 		state, err := tx.worldState(now)
 		if err != nil {
 			return err
 		}
-		count := req.GetCount()
-		if !state.activated() || count == 0 {
+		if !state.activated() {
 			return errRefused
 		}
-		var goods worldGoods
-		switch req.GetShopType() {
-		case worldShopPort:
-			portID := state.shopPort()
-			port := state.port(portID)
-			if portID == 0 || port == nil || port.NextRefresh <= uint32(now.Unix()) {
-				return errRefused
-			}
-			i := slices.IndexFunc(port.Goods, func(g worldCount) bool { return g.ID == req.GetShopId() })
-			if i < 0 || port.Goods[i].Count < count {
-				return errRefused
-			}
-			goods = worldPortGoods[req.GetShopId()]
-			port.Goods[i].Count -= count
-			if !slices.Contains(port.Bought, req.GetShopId()) {
-				port.Bought = append(port.Bought, req.GetShopId())
-			}
-			state.markPort(port)
-		case worldShopNew:
-			var ok bool
-			if goods, ok = worldNewGoods[req.GetShopId()]; !ok || goods.UnlockNum > state.pressingUnlockCount() {
-				return errRefused
-			}
-			bought := uint32(0)
-			i := slices.IndexFunc(state.Goods, func(g worldCount) bool { return g.ID == req.GetShopId() })
-			if i >= 0 {
-				bought = state.Goods[i].Count
-			}
-			if bought+count > goods.Frequency {
-				return errRefused
-			}
-			if i < 0 {
-				state.Goods = append(state.Goods, worldCount{ID: req.GetShopId(), Count: count})
-			} else {
-				state.Goods[i].Count += count
-			}
-		default:
-			return errRefused
+		var unlocked uint32
+		if shopType == worldShopNew {
+			unlocked = state.pressingUnlockCount()
 		}
-		if goods.ItemNum == 0 {
-			return errRefused
+		seen := make(map[uint32]bool, len(list))
+		for _, line := range list {
+			id, count := line.GetKey(), line.GetValue()
+			if id == 0 || count == 0 || seen[id] {
+				return errRefused
+			}
+			seen[id] = true
+			drop, err := tx.buyPortGoods(state, shopType, id, count, unlocked, now)
+			if err != nil {
+				return err
+			}
+			drops = append(drops, drop)
 		}
-		if err := tx.spendWorldPrice(state, goods.PriceType, goods.PriceID, goods.PriceNum*count); err != nil {
-			return err
-		}
-		drops = []*protobuf.DROPINFO{dropInfo(goods.ItemType, goods.ItemID, goods.ItemNum*count)}
 		if err := tx.grantWorldDrops(state, drops); err != nil {
 			return err
 		}
-		if req.GetShopType() == worldShopPort && req.GetShopId() >= worldTempGoods {
-			tx.event(TaskEvent{SubType: 313, Count: 1})
-		} else {
-			tx.event(TaskEvent{SubType: 312, Count: 1})
+		for _, line := range list {
+			if shopType == worldShopPort && line.GetKey() >= worldTempGoods {
+				tx.event(TaskEvent{SubType: 313, Count: 1})
+			} else {
+				tx.event(TaskEvent{SubType: 312, Count: 1})
+			}
 		}
 		return tx.saveWorldState(state)
 	})
-	if err != nil && !refused(err) {
-		return err
-	}
 	if err != nil {
-		drops = nil
+		return nil, err
 	}
-	return client.Send(&protobuf.SC_33404{Result: result(err), DropList: drops})
+	return drops, nil
+}
+
+// buyPortGoods reserves one line against the loaded offer and pays its
+// price. Only worldShopping grants the drops and persists the updated state.
+func (tx *Tx) buyPortGoods(state *worldState, shopType, id, count, unlocked uint32, now time.Time) (*protobuf.DROPINFO, error) {
+	var goods worldGoods
+	switch shopType {
+	case worldShopPort:
+		portID := state.shopPort()
+		port := state.port(portID)
+		if portID == 0 || port == nil || port.NextRefresh <= uint32(now.Unix()) || (port.MapID != 0 && port.MapID != state.MapID) {
+			return nil, errRefused
+		}
+		i := slices.IndexFunc(port.Goods, func(g worldCount) bool { return g.ID == id })
+		if i < 0 || port.Goods[i].Count < count {
+			return nil, errRefused
+		}
+		goods = worldPortGoods[id]
+		port.Goods[i].Count -= count
+		if !slices.Contains(port.Bought, id) {
+			port.Bought = append(port.Bought, id)
+		}
+		state.markPort(port)
+	case worldShopNew:
+		goods = worldNewGoods[id]
+		if goods.UnlockNum > unlocked || count > goods.Frequency {
+			return nil, errRefused
+		}
+		i := slices.IndexFunc(state.Goods, func(g worldCount) bool { return g.ID == id })
+		if i < 0 {
+			state.Goods = append(state.Goods, worldCount{ID: id, Count: count})
+		} else {
+			if state.Goods[i].Count > goods.Frequency-count {
+				return nil, errRefused
+			}
+			state.Goods[i].Count += count
+		}
+	default:
+		return nil, errRefused
+	}
+	if goods.ItemNum == 0 || uint64(goods.ItemNum)*uint64(count) > math.MaxUint32 || uint64(goods.PriceNum)*uint64(count) > math.MaxUint32 {
+		return nil, errRefused
+	}
+	if err := tx.spendWorldPrice(state, goods.PriceType, goods.PriceID, goods.PriceNum*count); err != nil {
+		return nil, err
+	}
+	return dropInfo(goods.ItemType, goods.ItemID, goods.ItemNum*count), nil
 }
 
 // spendWorldPrice pays a price: world items (drop type 12) from the world

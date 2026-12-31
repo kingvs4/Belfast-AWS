@@ -137,6 +137,7 @@ type ChapterAutoBattle struct {
 	FinishAt       int64
 	TicketExpireAt int64
 	Seconds        uint32
+	RushPaid       uint32
 }
 
 type ChapterAutoRecord struct {

@@ -96,6 +96,7 @@ func loadItemData() error {
 	return gamedata.LoadAll(
 		gamedata.Load("item_usage_invitation", &invitations),
 		loadDropPacks,
+		loadLimitedItems,
 	)
 }
 
@@ -113,15 +114,16 @@ type packGroup struct {
 // dropPack is a random pack's draw: its fixed [type, id, count] entries,
 // then one of its groups.
 type dropPack struct {
-	Fixed  [][]uint32  `json:"fixed"`
-	Groups []packGroup `json:"groups"`
+	Fixed   [][]uint32  `json:"fixed"`
+	Groups  []packGroup `json:"groups"`
+	SkinBox uint32      `json:"skin_box"` // bag item whose first slot draws this skin, 0 for ordinary packs
 }
 
 // dropPacks are what the packs whose drop tables are server-side hold, by
 // item_data_statistics or item_virtual_data_statistics id: the tech packs,
 // the gear development packs, the "Mystery" placeholders the gift packs'
-// display_icon lists (54033 Mystery T3 Tech Pack...), the guild supplies
-// (guildset guild_award_drop). Server content from server/drop_packs.json
+// display_icon lists (54033 Mystery T3 Tech Pack...), and legacy guild
+// tables. Server content from server/drop_packs.json
 // of the data dir ({"<id>": {"fixed": [...], "groups": [...]}}),
 // scraped from the wiki's equipment box table by
 // internal/tools/wiki_drop_packs.py. Without it the nation tech packs fall
@@ -130,17 +132,26 @@ var dropPacks map[uint32]dropPack
 
 func loadDropPacks() error {
 	dropPacks = map[uint32]dropPack{}
+	guildSupplyPacks = map[uint32]guildSupplyPack{}
 	raw, err := gamedata.ServerFile("drop_packs.json")
 	if raw == nil || err != nil {
 		return err
 	}
-	var rows map[uint32]dropPack
+	// A guild drop ID can also name an unrelated item. Only the ordinary
+	// fields are visible to useItem and resolveContent.
+	var rows map[uint32]struct {
+		dropPack
+		GuildSupply *guildSupplyPack `json:"guild_supply"`
+	}
 	if err := json.Unmarshal(raw, &rows); err != nil {
 		return fmt.Errorf("drop packs: %w", err)
 	}
 	for id, row := range rows {
+		if row.GuildSupply != nil {
+			guildSupplyPacks[id] = *row.GuildSupply
+		}
 		if row.valid() {
-			dropPacks[id] = row
+			dropPacks[id] = row.dropPack
 		}
 	}
 	return nil
@@ -445,7 +456,7 @@ func (tx *Tx) useItem(id, count uint32, arg []uint32) ([]*protobuf.DROPINFO, err
 	var drops []*protobuf.DROPINFO
 	switch use.usage {
 	case usageDrop, usageDropTemplate:
-		if pack, ok := dropPacks[id]; ok {
+		if pack, ok := dropPacks[id]; ok && pack.SkinBox == 0 {
 			drops = pack.draw(count)
 			break
 		}
@@ -455,6 +466,14 @@ func (tx *Tx) useItem(id, count uint32, arg []uint32) ([]*protobuf.DROPINFO, err
 		}
 		if len(use.contents) == 0 {
 			return nil, errRefused
+		}
+		if first := use.contents[0]; len(first) == 3 && first[0] == dropTypeItem {
+			if pack := dropPacks[first[1]]; pack.SkinBox != 0 {
+				if pack.SkinBox != id || first[2] != 1 || use.usage != usageDrop {
+					return nil, errRefused
+				}
+				return tx.openWeightedSkinBox(pack, count, use.contents[1:])
+			}
 		}
 		for _, entry := range use.contents {
 			if len(entry) < 3 {
@@ -503,9 +522,17 @@ func (tx *Tx) useItem(id, count uint32, arg []uint32) ([]*protobuf.DROPINFO, err
 		// arg is the ship given to
 		return nil, tx.giveShipGift(id, count, use.affection, arg)
 	case usageRandomSkin, usageSkinSelect, usageSkinDiscount:
+		if use.usage == usageSkinSelect && !exchangeTicketOpen(id) {
+			return nil, errRefused
+		}
 		skins, err := tx.skinItemDrops(count, arg, use)
 		if err != nil {
 			return nil, err
+		}
+		for _, drop := range skins {
+			if drop.GetType() == dropTypeItem && !exchangeTicketOpen(drop.GetId()) {
+				return nil, errRefused
+			}
 		}
 		drops = skins
 	case usageSkinExp:
@@ -532,6 +559,63 @@ func (tx *Tx) useItem(id, count uint32, arg []uint32) ([]*protobuf.DROPINFO, err
 	return drops, tx.grantDrops(drops)
 }
 
+// Only these CN placeholders name a random tech box or retrofit blueprint.
+// Reward tables use both item and virtual item for the same display ID.
+func mysteryReward(kind, id uint32) bool {
+	if kind != dropTypeItem && kind != dropTypeVItem {
+		return false
+	}
+	switch id {
+	case 54031, 54032, 54033, 54034, 54035, 54039, 54049, 54050, 54051:
+		_, item := itemUses[id]
+		return !item
+	}
+	return false
+}
+
+// Each draw must yield one bag item. Check every outcome before rolling so
+// a broken row can't intermittently consume a claim or pay a partial batch.
+func (pack dropPack) validMysteryPool() bool {
+	if pack.SkinBox != 0 || len(pack.Fixed) != 0 || len(pack.Groups) != 1 {
+		return false
+	}
+	group := pack.Groups[0]
+	if group.Weight == 0 || len(group.Pool) != 4 {
+		return false
+	}
+	seen := make(map[uint32]bool)
+	for _, entry := range group.Pool {
+		if len(entry) != 3 || entry[0] != dropTypeItem || entry[2] != 1 ||
+			seen[entry[1]] || !storableDrop(dropTypeItem, entry[1]) {
+			return false
+		}
+		seen[entry[1]] = true
+	}
+	return true
+}
+
+// Resolve display rewards once inside the claim transaction. Keep the order
+// and identity of other rewards, including ordinary virtual currencies.
+func (tx *Tx) grantPackRewards(drops []*protobuf.DROPINFO) ([]*protobuf.DROPINFO, error) {
+	var resolved []*protobuf.DROPINFO
+	for _, drop := range drops {
+		kind, id := drop.GetType(), drop.GetId()
+		if !mysteryReward(kind, id) {
+			resolved = append(resolved, drop)
+			continue
+		}
+		pack := dropPacks[id]
+		if drop.GetNumber() == 0 || !pack.validMysteryPool() {
+			return nil, errRefused
+		}
+		resolved = append(resolved, pack.draw(drop.GetNumber())...)
+	}
+	if err := tx.grantDrops(resolved); err != nil {
+		return nil, err
+	}
+	return resolved, nil
+}
+
 // resolveContent adds number of a pack's content to drops. A display_icon
 // item entry that isn't an item is a placeholder for what the server draws:
 // a "Mystery" one of dropPacks, or a container virtual item whose own
@@ -539,6 +623,12 @@ func (tx *Tx) useItem(id, count uint32, arg []uint32) ([]*protobuf.DROPINFO, err
 // Materials Container...), drawn once per unit. What can't be resolved is
 // left as is, for storableDrop to refuse.
 func resolveContent(drops []*protobuf.DROPINFO, kind, id, number uint32) []*protobuf.DROPINFO {
+	if mysteryReward(kind, id) {
+		kind = dropTypeItem
+		if !dropPacks[id].validMysteryPool() {
+			return mergeDrop(drops, kind, id, number)
+		}
+	}
 	if _, item := itemUses[id]; kind != dropTypeItem || item {
 		return mergeDrop(drops, kind, id, number)
 	}
@@ -548,7 +638,8 @@ func resolveContent(drops []*protobuf.DROPINFO, kind, id, number uint32) []*prot
 	if vitemLinks[id].VirtualType == virtualTypeSkinCoupon {
 		return mergeDrop(drops, dropTypeVItem, id, number)
 	}
-	if pack, ok := dropPacks[id]; ok {
+	// Skin boxes require the owning commander and their matching bag item.
+	if pack, ok := dropPacks[id]; ok && pack.SkinBox == 0 {
 		for _, drop := range pack.draw(number) {
 			drops = mergeDrop(drops, drop.GetType(), drop.GetId(), drop.GetNumber())
 		}

@@ -45,6 +45,7 @@ func TestRecordPermanentProgressKeepsTheBestOfABossRushArchive(t *testing.T) {
 	if err := loadPermanentData(); err != nil {
 		t.Fatal(err)
 	}
+	must(t, loadRemasterData())
 	const archive = 50521 // a boss rush archive (activity_group 2000)
 	var miniEvent uint32
 	for id := range permanentActivities {
@@ -76,7 +77,11 @@ func TestRecordPermanentProgressKeepsTheBestOfABossRushArchive(t *testing.T) {
 	if len(shown()) != 0 {
 		t.Fatalf("progress before any: %v", shown())
 	}
-	for _, step := range []struct{ progress, want uint32 }{{3, 3}, {2, 3}, {3, 3}, {5, 5}} {
+	saveArchiveClears(t, game, player.ID, archive, bossRushState{Pass: []uint32{1001002}})
+	for _, step := range []struct{ progress, want uint32 }{{66, 66}, {33, 66}, {66, 66}, {100, 100}} {
+		if step.progress == 100 {
+			saveArchiveClears(t, game, player.ID, archive, bossRushState{Multi: []uint32{1001003}})
+		}
 		if err := record(archive, step.progress); err != nil {
 			t.Fatalf("record %d: %v", step.progress, err)
 		}
@@ -89,7 +94,7 @@ func TestRecordPermanentProgressKeepsTheBestOfABossRushArchive(t *testing.T) {
 			t.Fatalf("record %+v: %v", bad, err)
 		}
 	}
-	if got := shown(); !slices.Equal(got, []uint32{archive, 5}) {
+	if got := shown(); !slices.Equal(got, []uint32{archive, 100}) {
 		t.Fatalf("refused records changed it: %v", got)
 	}
 }

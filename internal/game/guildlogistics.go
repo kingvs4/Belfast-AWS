@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"math"
 	"math/rand/v2"
 	"slices"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"github.com/ggmolly/belfast/internal/gamedata"
 	"github.com/ggmolly/belfast/internal/logger"
 	"github.com/ggmolly/belfast/internal/protobuf"
+	"github.com/ggmolly/belfast/internal/region"
 )
 
 // The guild office: donations (guild_contribution_template), the weekly
@@ -665,13 +667,95 @@ func guildSupplyCount(logistics db.GuildLogistic, member db.GuildMember, benefit
 	return uint32(min(count, int64(guildSupplyMax)))
 }
 
+// guildSupplyPacks is keyed by guildset.guild_award_drop. Each bonus has
+// its own chance in ten-thousandths, including both extra coin rolls.
+var guildSupplyPacks map[uint32]guildSupplyPack
+
+type guildSupplyPack struct {
+	Coins   uint32             `json:"coins"`
+	Bonuses []guildSupplyBonus `json:"bonuses"`
+}
+
+type guildSupplyBonus struct {
+	Chance uint32   `json:"chance"`
+	Drop   []uint32 `json:"drop"`
+}
+
+func (pack guildSupplyPack) draw(days uint32, roll func(uint32) uint32) []*protobuf.DROPINFO {
+	// Validate even rewards that would miss this roll. A broken table must
+	// leave the member's entire claim available.
+	slots := [...][2]uint32{
+		{dropTypeResource, ResourceGuildCoin},
+		{dropTypeResource, ResourceGuildCoin},
+		{dropTypeResource, 9}, // design_prt
+		{dropTypeResource, ResourceFreeGem},
+		{dropTypeItem, 17990}, // prototype part
+	}
+	if days == 0 || days > guildSupplyMax || pack.Coins != 30 || len(pack.Bonuses) != len(slots) {
+		return nil
+	}
+	maxPerDay := uint64(pack.Coins)
+	for i, bonus := range pack.Bonuses {
+		drop := bonus.Drop
+		if bonus.Chance == 0 || bonus.Chance > 10000 || len(drop) != 3 || drop[2] == 0 ||
+			drop[0] != slots[i][0] || drop[1] != slots[i][1] || !storableDrop(drop[0], drop[1]) {
+			return nil
+		}
+		maxPerDay += uint64(drop[2])
+	}
+	if maxPerDay > math.MaxUint32/uint64(days) {
+		return nil
+	}
+
+	drops := []*protobuf.DROPINFO{dropInfo(dropTypeResource, ResourceGuildCoin, days*pack.Coins)}
+	for range days {
+		for _, bonus := range pack.Bonuses {
+			if roll(10000) < bonus.Chance {
+				drop := bonus.Drop
+				drops = mergeDrop(drops, drop[0], drop[1], drop[2])
+			}
+		}
+	}
+	return drops
+}
+
+// SQLite can store more than the balances returned by the protocol. Check
+// the merged totals before committing a day's rewards and its claim time.
+func (tx *Tx) checkGuildSupply(drops []*protobuf.DROPINFO) error {
+	resources, err := tx.ListResources(tx.ctx, tx.commanderID)
+	if err != nil {
+		return err
+	}
+	for _, drop := range drops {
+		switch drop.GetType() {
+		case dropTypeResource:
+			for _, row := range resources {
+				if row.ResourceID == drop.GetId() && row.Amount > math.MaxUint32-drop.GetNumber() {
+					return errRefused
+				}
+			}
+		case dropTypeItem:
+			items, err := tx.ListItems(tx.ctx, tx.commanderID)
+			if err != nil {
+				return err
+			}
+			for _, row := range items {
+				if row.ItemID == drop.GetId() && row.Count > math.MaxUint32-drop.GetNumber() {
+					return errRefused
+				}
+			}
+		}
+	}
+	return nil
+}
+
 // handleGuildSupplyAward answers GuildGetSupplyAwardCommand (CS_62009): the
 // days of supplies the member can collect, one draw of the supplies' drop
 // (guildset guild_award_drop) each. Members who joined today and recruits
 // can't. The client then sets its benefitTime to today's midnight, or to the
 // supplies' end once they ran out, as stored here. guild_award_drop names a
 // server-side drop table: it is read from server/drop_packs.json, without
-// an entry there the supplies give nothing.
+// an entry there the supplies must stay claimable.
 func (game *Game) handleGuildSupplyAward(client *connection.Client, req *protobuf.CS_62009) error {
 	ctx := context.Background()
 	now := serverNow()
@@ -696,11 +780,23 @@ func (game *Game) handleGuildSupplyAward(client *connection.Client, req *protobu
 		if logistics.BenefitFinishTime == 0 || count == 0 {
 			return errRefused
 		}
-		pack, ok := dropPacks[guildSupplyDrop]
-		if ok {
-			reply.DropList = pack.draw(count)
-		} else {
-			logger.WithFields("Guild", logger.FieldValue("drop", guildSupplyDrop)).Warn("guild supplies: no drop table")
+		supply, separate := guildSupplyPacks[guildSupplyDrop]
+		if separate {
+			reply.DropList = supply.draw(count, rand.Uint32N)
+		} else if region.Current() != "CN" {
+			// Older regional data uses a single weighted supply table.
+			if pack, ok := dropPacks[guildSupplyDrop]; ok && pack.SkinBox == 0 {
+				reply.DropList = pack.draw(count)
+			}
+		}
+		if len(reply.DropList) == 0 {
+			logger.WithFields("Guild", logger.FieldValue("drop", guildSupplyDrop)).Warn("guild supplies: missing or invalid drop table")
+			return errRefused
+		}
+		if separate {
+			if err := tx.checkGuildSupply(reply.DropList); err != nil {
+				return err
+			}
 		}
 		if err := tx.grantDrops(reply.DropList); err != nil {
 			return err
@@ -713,6 +809,9 @@ func (game *Game) handleGuildSupplyAward(client *connection.Client, req *protobu
 	})
 	if err != nil && !refused(err) {
 		return err
+	}
+	if err != nil {
+		reply.DropList = nil
 	}
 	reply.Result = result(err)
 	return client.Send(reply)

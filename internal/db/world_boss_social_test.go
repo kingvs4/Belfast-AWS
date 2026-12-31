@@ -69,7 +69,8 @@ func TestWorldBossSocialLegacyKeyMigrationPreservesState(t *testing.T) {
 			t.Fatal("legacy positional INSERT shape altered", columns, err)
 		}
 		var version int
-		if err := store.conn.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 99 {
+		supported, supportedErr := supportedSchemaVersion()
+		if err := store.conn.QueryRow("PRAGMA user_version").Scan(&version); err != nil || supportedErr != nil || version != supported {
 			t.Fatal("schema version changed", version, err)
 		}
 		if attempt == 1 {

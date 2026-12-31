@@ -290,8 +290,8 @@ func dormComfort(dorm db.CommanderDorm, owned []db.ListFurnitureRow) uint32 {
 // dormTickExp is the exp a training ship gets each dorm_data_template time
 // (BackYardShipCard:GetBaseExp, view/backyard/ship/cards/): the ratio for
 // the training ship count times dorm_exp_base plus the level's exp scaled
-// by comfort, times 1 + 5% per commander level. Belfast has no backyard exp
-// buffs.
+// by comfort, times 1 + 5% per commander level. Timed bonuses are
+// applied to eligible ticks in dormTraining.
 func dormTickExp(dorm db.CommanderDorm, training int, comfort, commanderLevel uint32) float64 {
 	level := dormLevels[dorm.Level]
 	scaled := float64(level.Exp) * float64(comfort) / float64(comfort+dormSettings.comfortDegree)
@@ -333,7 +333,13 @@ func (tx *Tx) dormTraining(dorm db.CommanderDorm, commander db.Commander, traini
 		t.fed = min(t.ticks, int64(commander.DormFood/perTick))
 	}
 	t.food = uint32(t.fed) * perTick
-	exp := math.Floor(dormTickExp(dorm, training, dormComfort(dorm, owned), commander.Level) * float64(t.fed))
+	grants, err := winterCardHistory(tx.ctx, tx.Queries, tx.commanderID, time.Unix(now, 0))
+	if err != nil {
+		return t, err
+	}
+	boosted := winterDormTicks(grants, dorm.LoadTime, period, t.fed)
+	weightedTicks := float64(t.fed) + float64(boosted)*0.03
+	exp := math.Floor(dormTickExp(dorm, training, dormComfort(dorm, owned), commander.Level) * weightedTicks)
 	t.exp = uint32(min(exp, float64(dormSettings.onceLimitBase+dormSettings.onceLimitByLevel*commander.Level)))
 	return t, nil
 }
@@ -992,6 +998,7 @@ func (tx *Tx) addDormFood(food uint32) error {
 	if err != nil {
 		return err
 	}
-	tx.event(TaskEvent{SubType: 60, Count: food})
+	// One AddFoodCommand per successful use, even when it consumes a stack.
+	tx.event(TaskEvent{SubType: 60, Count: food}, TaskEvent{SubType: 61, Count: 1})
 	return tx.SetDormFood(tx.ctx, db.SetDormFoodParams{DormFood: uint32(min(uint64(commander.DormFood)+uint64(food), uint64(dormFoodMax(dorm)))), ID: tx.commanderID})
 }

@@ -12,18 +12,14 @@ import (
 	"github.com/ggmolly/belfast/internal/protobuf"
 )
 
-// Patch 143: a boss rush archive's progress (permanentprogress.go), CS_11216
-// handleRecordPermanentProgress and the progress list of SC_11210
-// (permanentProgress), which no test called by name before (the best-only rule
-// of recordPermanentProgress is missinghandlers_test.go's). No change to the
-// game code. SC_11217 can't be read: what is checked is the list read back.
-// 50521 and 50522 are the archives of the data (group 2000); the group edges
-// are configs of the test's own.
+// Patch 143 checks CS_11216 and the progress list in SC_11210.
+// Group edges use synthetic data. The two archives use CN percentages.
 
 func pp143Fixture(t *testing.T) (*Game, *connection.Client, *connection.Client) {
 	t.Helper()
 	g, players := plainFixture(t, 43101, 43102)
 	must(t, loadPermanentData())
+	must(t, loadRemasterData())
 	for _, id := range []uint32{50521, 50522} {
 		if permanentType(id) != permanentTypeRemaster {
 			t.Fatalf("%d is not an archive", id)
@@ -90,24 +86,30 @@ func TestPP143Handler(t *testing.T) {
 	pp143Want(t, g, c, "another list")
 
 	// recorded the later archive first: the list is by id
-	pp143Record(t, g, c, 50522, 7)
-	pp143Record(t, g, c, 50521, 3)
-	pp143Want(t, g, c, "two archives", 50521, 3, 50522, 7)
+	saveArchiveClears(t, g, c.CommanderID, 50522, bossRushState{Multi: []uint32{1002002}})
+	saveArchiveClears(t, g, c.CommanderID, 50521, bossRushState{Pass: []uint32{1001001}})
+	pp143Record(t, g, c, 50522, 66)
+	pp143Record(t, g, c, 50521, 33)
+	pp143Want(t, g, c, "two archives", 50521, 33, 50522, 66)
 	// lower, refused ones: no change
 	pp143Record(t, g, c, 50521, 2)
 	pp143Record(t, g, c, 50521, 0)
 	pp143Record(t, g, c, normal, 4)
 	pp143Record(t, g, c, 999999, 4)
-	pp143Want(t, g, c, "lower and refused", 50521, 3, 50522, 7)
+	pp143Want(t, g, c, "lower and refused", 50521, 33, 50522, 66)
 	// higher: the best
-	pp143Record(t, g, c, 50521, 9)
-	pp143Want(t, g, c, "higher", 50521, 9, 50522, 7)
+	saveArchiveClears(t, g, c.CommanderID, 50521, bossRushState{Pass: []uint32{1001001}, Multi: []uint32{1001003}})
+	pp143Record(t, g, c, 50521, 100)
+	pp143Want(t, g, c, "higher", 50521, 100, 50522, 66)
 
 	// the other commander's is their own
 	pp143Want(t, g, other, "other commander")
-	pp143Record(t, g, other, 50521, 1)
-	pp143Want(t, g, other, "other commander's own", 50521, 1)
-	pp143Want(t, g, c, "after the other's", 50521, 9, 50522, 7)
+	pp143Record(t, g, other, 50521, 100)
+	pp143Want(t, g, other, "no clears")
+	saveArchiveClears(t, g, other.CommanderID, 50521, bossRushState{Pass: []uint32{1001001}})
+	pp143Record(t, g, other, 50521, 33)
+	pp143Want(t, g, other, "other commander's own", 50521, 33)
+	pp143Want(t, g, c, "after the other's", 50521, 100, 50522, 66)
 }
 
 func TestPP143Groups(t *testing.T) {
@@ -127,8 +129,11 @@ func TestPP143Groups(t *testing.T) {
 	if permanentType(99001) != permanentTypeRemaster || permanentType(99002) != permanentTypeNormal || permanentType(99003) != 0 || permanentType(99004) != 0 {
 		t.Fatalf("types %d %d %d %d", permanentType(99001), permanentType(99002), permanentType(99003), permanentType(99004))
 	}
-	// 2999 is an archive's group; 1999, 3000 and 0 aren't
-	for _, id := range []uint32{99001, 99002, 99003, 99004} {
+	// Give every group the same clears, so only the group check differs.
+	for id := range edges {
+		rushArchives[id] = remasterConfig{ConfigData: []uint32{42}, ChapterProgress: []uint32{5}}
+		t.Cleanup(func() { delete(rushArchives, id) })
+		saveArchiveClears(t, g, c.CommanderID, id, bossRushState{Pass: []uint32{42}})
 		pp143Record(t, g, c, id, 5)
 	}
 	pp143Want(t, g, c, "group edges", 99001, 5)

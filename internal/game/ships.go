@@ -17,8 +17,10 @@ import (
 )
 
 const (
-	// every ship is obtained at 50.00 affinity (captured SHIPINFO.intimacy)
+	// Default affinity for templates without a gameset override.
 	newShipIntimacy = 5000
+	// settings_other_template[22], stored by CS_11019 / CS_11021.
+	lockNewShipFlag = 1000011
 	// a SHIPINFO always lists 5 equipment slots (ship_data_template equip_1..5),
 	// empty ones with id 0
 	shipEquipSlots = 5
@@ -43,8 +45,34 @@ func NewShip(commanderID uint32, templateID uint32) db.CreateShipParams {
 	if template, ok := ownableShips[templateID]; ok {
 		params.Energy = template.Energy
 		params.MaxLevel = template.MaxLevel
+		if template.initialIntimacy != 0 {
+			params.Intimacy = template.initialIntimacy
+		}
 	}
 	return params
+}
+
+// The archive survives retirement. Older saves can also contain an owned
+// hull with no archive entry. Check both before inserting the first copy.
+func (tx *Tx) lockFirstShip(group uint32) (bool, error) {
+	if !archiveGroups[group] {
+		return false, nil
+	}
+	flags, err := tx.ListCommonFlags(tx.ctx, tx.commanderID)
+	if err != nil || !slices.Contains(flags, lockNewShipFlag) {
+		return false, err
+	}
+	seen, err := ownsShipGroup(tx.ctx, tx.Queries, tx.commanderID, group)
+	if err != nil || seen {
+		return false, err
+	}
+	ships, err := tx.ListShipsByCommander(tx.ctx, tx.commanderID)
+	if err != nil {
+		return false, err
+	}
+	return !slices.ContainsFunc(ships, func(ship db.Ship) bool {
+		return shipGroup(ship.TemplateID) == group
+	}), nil
 }
 
 // AddShip gives the commander a new ship of templateID, any ownableShip (not
@@ -54,12 +82,25 @@ func NewShip(commanderID uint32, templateID uint32) db.CreateShipParams {
 // its SC_17002 is pushed (the official server sends it before the reply or
 // push carrying the ship).
 func (tx *Tx) AddShip(templateID uint32) (*protobuf.SHIPINFO, error) {
+	return tx.addShip(templateID, 0)
+}
+
+// A temporary loan keeps the lock chosen by the player when converted.
+func (tx *Tx) addShip(templateID, loanActivity uint32) (*protobuf.SHIPINFO, error) {
 	ctx, queries := tx.ctx, tx.Queries
 	template, ok := ownableShip(templateID)
 	if !ok {
 		return nil, fmt.Errorf("ship template %d: %w", templateID, errRefused)
 	}
-	row, err := queries.CreateShip(ctx, NewShip(tx.commanderID, templateID))
+	params := NewShip(tx.commanderID, templateID)
+	if loanActivity == 0 {
+		locked, err := tx.lockFirstShip(shipGroup(templateID))
+		if err != nil {
+			return nil, err
+		}
+		params.IsLocked = locked
+	}
+	row, err := queries.CreateShip(ctx, params)
 	if err != nil {
 		return nil, err
 	}
@@ -93,7 +134,11 @@ func (tx *Tx) AddShip(templateID uint32) (*protobuf.SHIPINFO, error) {
 		// a limit broken copy of a group already there
 		tx.techPointsChanged()
 	}
-	return fullShipInfo(row, equips, skills), nil
+	info := fullShipInfo(row, equips, skills)
+	if loanActivity != 0 {
+		info.ActivityNpc = proto.Uint32(loanActivity)
+	}
+	return info, nil
 }
 
 // shipInfo is the SHIPINFO of a ship row alone, read by BayProxy into a Ship
@@ -554,6 +599,14 @@ func raiseShipGroups(ctx context.Context, queries *db.Queries, commanderID uint3
 		return err
 	}
 	for _, ship := range ships {
+		// Group 70511 was obtainable before its archive row existed. Restore
+		// the missing entry from a ship still owned, then raise the maxima
+		// across all copies. AddShipGroup preserves an existing entry.
+		if shipGroup(ship.TemplateID) == 70511 {
+			if _, err := recordShipGroup(ctx, queries, ship); err != nil {
+				return err
+			}
+		}
 		if _, err := raiseShipGroup(ctx, queries, ship); err != nil {
 			return err
 		}

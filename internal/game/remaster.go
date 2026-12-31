@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"sync"
 	"time"
 
@@ -36,6 +37,16 @@ const (
 	remasterTypeSIA = 4
 )
 
+// remasterConfig aligns each stage or series with its displayed percentage.
+type remasterConfig struct {
+	ActivityID      uint32     `json:"activity_id"`
+	ActivityType    uint32     `json:"activity_type"`
+	ConfigData      []uint32   `json:"config_data"`
+	Tickets         []uint32   `json:"tickets"`
+	ChapterProgress []uint32   `json:"chapter_progress"`
+	DropGain        [][]uint32 `json:"drop_gain"`
+}
+
 // remasterAwardKey is one re_map_template.drop_gain award: its
 // activity_id (0 for the archives), the chapter whose clears count, and
 // its 1-based place in drop_gain (ChapterProxy:buildRemasterInfo).
@@ -58,6 +69,7 @@ var (
 	// the chapters listed by the non-activity archives (config_data); the
 	// client marks their whole maps as archives (ChapterProxy:buildRemasterMaps)
 	remasterChapters map[uint32]bool
+	rushArchives     map[uint32]remasterConfig // activity id -> Boss Rush archive
 )
 
 // remasterMaps is the chapter_template.map of the archive stages, built
@@ -73,12 +85,7 @@ var remasterMaps = sync.OnceValue(func() map[uint32]bool {
 })
 
 func loadRemasterData() error {
-	var rows map[uint32]struct {
-		ActivityID   uint32     `json:"activity_id"`
-		ActivityType uint32     `json:"activity_type"`
-		ConfigData   []uint32   `json:"config_data"`
-		DropGain     [][]uint32 `json:"drop_gain"`
-	}
+	var rows map[uint32]remasterConfig
 	var gameset map[string]uint32
 	err := gamedata.LoadAll(
 		gamedata.Load("re_map_template", &rows),
@@ -100,8 +107,11 @@ func loadRemasterData() error {
 	remasterAwards = map[remasterAwardKey]remasterAward{}
 	remasterAwardsByChapter = map[[2]uint32][]uint32{}
 	remasterChapters = map[uint32]bool{}
+	rushArchives = map[uint32]remasterConfig{}
 	for _, row := range rows {
-		if row.ActivityType != remasterTypeSEA && row.ActivityType != remasterTypeSIA {
+		if row.ActivityType == remasterTypeSEA || row.ActivityType == remasterTypeSIA {
+			rushArchives[row.ActivityID] = row
+		} else {
 			for _, id := range row.ConfigData {
 				remasterChapters[id] = true
 			}
@@ -169,22 +179,43 @@ func (tx *Tx) addRemasterTickets(count uint32) error {
 	return tx.SaveRemasterState(tx.ctx, db.SaveRemasterStateParams(state))
 }
 
+// BossRushChapterRemasterHelper.GetPermanentActivityTicketCost indexes
+// tickets by the series' position in the archive, for both modes.
+func rushTicketCost(activity, series uint32) (uint32, error) {
+	archive, ok := rushArchives[activity]
+	if !ok && permanentType(activity) != permanentTypeRemaster {
+		return 0, nil
+	}
+	i := slices.Index(archive.ConfigData, series)
+	if i < 0 || i >= len(archive.Tickets) || archive.Tickets[i] == 0 {
+		return 0, errRefused
+	}
+	return archive.Tickets[i], nil
+}
+
 // spendRemasterTickets takes the tickets of sorties into chapterID when it
 // is an archive stage (remasterTicketCost each), ErrNotEnough when there
 // are fewer; nothing for other stages.
 func (tx *Tx) spendRemasterTickets(chapterID, sorties uint32) error {
-	if sorties == 0 || !isRemasterChapter(chapterID) {
+	if !isRemasterChapter(chapterID) {
+		return nil
+	}
+	return tx.payRemasterTickets(remasterTicketCost, sorties)
+}
+
+func (tx *Tx) payRemasterTickets(price, sorties uint32) error {
+	cost := uint64(price) * uint64(sorties)
+	if cost == 0 {
 		return nil
 	}
 	state, err := remasterState(tx.ctx, tx.Queries, tx.commanderID)
 	if err != nil {
 		return err
 	}
-	cost := sorties * remasterTicketCost
-	if state.Tickets < cost {
+	if uint64(state.Tickets) < cost {
 		return ErrNotEnough
 	}
-	state.Tickets -= cost
+	state.Tickets -= uint32(cost)
 	return tx.SaveRemasterState(tx.ctx, db.SaveRemasterStateParams(state))
 }
 

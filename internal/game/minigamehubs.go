@@ -76,8 +76,9 @@ type miniGameConfig struct {
 	// simple_config_data.drop_ids or .drop: what each stage gives, day 1
 	// first (the stage list of MiniGameTemplateView and the event pages)
 	stages [][]uint32
-	// a shrine's config_data: {gold an offering costs, wishes, wishes a day}
+	// config_data: {gold cost, choices, turns per day or per sent card}
 	shrineCost, shrineWishes uint32
+	shrineChoices            []uint32
 }
 
 // mini_game_hub row
@@ -103,6 +104,7 @@ func loadMiniGameData() error {
 	err := gamedata.LoadAll(
 		gamedata.Load("mini_game", &miniGames),
 		gamedata.Load("mini_game_hub", &miniGameHub),
+		gamedata.Load("benefit_buff_template", &winterBenefits),
 	)
 	if err != nil {
 		return err
@@ -121,6 +123,10 @@ func loadMiniGameData() error {
 		var shrine []json.RawMessage
 		if json.Unmarshal(game.ConfigData, &shrine) == nil && len(shrine) >= 3 {
 			json.Unmarshal(shrine[0], &game.shrineCost)
+			var choices []uint32
+			if (id == winterCardGame || id == winterWishGame) && json.Unmarshal(shrine[1], &choices) == nil {
+				game.shrineChoices = choices
+			}
 			json.Unmarshal(shrine[2], &game.shrineWishes)
 		}
 		miniGames[id] = game
@@ -370,7 +376,8 @@ func (game *Game) handleMiniGameOperation(client *connection.Client, req *protob
 		default:
 			return errRefused
 		}
-		if err := tx.grantDrops(reply.AwardList); err != nil {
+		reply.AwardList, err = tx.grantPackRewards(reply.AwardList)
+		if err != nil {
 			return err
 		}
 		scores, err := miniGameScores(ctx, tx.Queries, client.CommanderID)
@@ -441,9 +448,8 @@ func saveMiniGameScore(tx *Tx, gameID, score, extra uint32) error {
 //   - shipgirls' shrine (type 5): op 1 gives {wishes left} and the cards
 //     drawn, op 2 {game, 2, ship, slot, card} draws card into slot.
 //
-// The wishes come back every server day (config_data's third value, a
-// guess). The buff a commander's wish grants is not given: the player's
-// buff_list isn't kept yet.
+// Winter 2026 earns two harvests per sent card. Older shrines use the
+// daily counter and their original offering operation.
 func miniGameSpecialOp(tx *Tx, config miniGameConfig, open bool, args []uint32, now time.Time) (*protobuf.MINIGAMEDATA, error) {
 	ctx := tx.ctx
 	data, err := tx.GetMiniGameData(ctx, db.GetMiniGameDataParams{CommanderID: tx.commanderID, GameID: config.ID})
@@ -453,12 +459,22 @@ func miniGameSpecialOp(tx *Tx, config miniGameConfig, open bool, args []uint32, 
 	if err != nil {
 		return nil, err
 	}
-	shrine := config.Type == miniGameTypeShrine || config.Type == miniGameTypeShrineShips
-	if today := startOfDay(now).Unix(); shrine && data.CountDay != today {
-		data.Count, data.CountDay = config.shrineWishes, today
-	}
 	op := args[1]
 	reply := &protobuf.MINIGAMEDATA{Id: proto.Uint32(config.ID)}
+	if config.ID == winterWishGame {
+		if !open {
+			return nil, errRefused
+		}
+		return tx.winterHarvest(config, data, args, now)
+	}
+	if config.ID == winterCardGame && (config.Type != miniGameTypeShrineShips || config.HubID != 81 ||
+		config.shrineCost != 0 || config.shrineWishes != 1 || !winterOpen(now)) {
+		return nil, errRefused
+	}
+	shrine := config.Type == miniGameTypeShrine || config.Type == miniGameTypeShrineShips
+	if today := startOfDay(now).Unix(); shrine && config.ID != winterCardGame && data.CountDay != today {
+		data.Count, data.CountDay = config.shrineWishes, today
+	}
 	switch config.Type {
 	case miniGameTypeStored, miniGameTypeTower:
 		if op == miniGameRequestSave {
@@ -495,12 +511,41 @@ func miniGameSpecialOp(tx *Tx, config miniGameConfig, open bool, args []uint32, 
 		reply.Datas = append(reply.Datas, uint32(gold))
 		return reply, nil
 	case miniGameTypeShrineShips:
+		page, err := tx.shrineWishState(config.ID, now)
+		if err != nil {
+			return nil, err
+		}
+		if config.ID == winterCardGame {
+			if !open || page == nil {
+				return nil, errRefused
+			}
+			data.Count, err = tx.winterCardsLeft(config, page, now)
+			if err != nil {
+				return nil, err
+			}
+			data.CountDay = startOfDay(now).Unix()
+		}
 		switch op {
 		case miniGameRequestFetch:
 			reply.Datas = []uint32{data.Count}
 		case miniGameRequestSave:
 			if !open || data.Count == 0 || len(args) < 5 {
 				return nil, errRefused
+			}
+			if config.ID == winterCardGame {
+				if err := tx.checkWinterCard(config, args, data.Count); err != nil {
+					return nil, err
+				}
+				if len(data.Datas) == 0 {
+					data.Datas = db.IDList{winterLedgerVersion}
+				}
+				if now.Unix() <= 0 || now.Unix() > int64(^uint32(0))-winterLifetime {
+					return nil, errRefused
+				}
+				data.Datas = append(data.Datas, args[2], uint32(now.Unix()))
+				if _, ok := config.winterHistory(data, page.Data2+1); !ok {
+					return nil, errRefused
+				}
 			}
 			if err := tx.SpendResource(ResourceGold, config.shrineCost); err != nil {
 				return nil, err
@@ -512,9 +557,11 @@ func miniGameSpecialOp(tx *Tx, config miniGameConfig, open bool, args []uint32, 
 			if err != nil {
 				return nil, err
 			}
-			// 补丁 90: the client adds this wish to the shrine page's data2 (activityshrine.go)
-			if err := tx.recordShrineWish(now); err != nil {
-				return nil, err
+			if page != nil && page.Data2 < ^uint32(0) {
+				page.Data2++
+				if err := tx.SaveActivity(ctx, db.SaveActivityParams(*page)); err != nil {
+					return nil, err
+				}
 			}
 		default:
 			return nil, errRefused
@@ -522,6 +569,16 @@ func miniGameSpecialOp(tx *Tx, config miniGameConfig, open bool, args []uint32, 
 	}
 	if err := tx.SaveMiniGameData(ctx, db.SaveMiniGameDataParams(data)); err != nil {
 		return nil, err
+	}
+	if config.ID == winterCardGame && op == miniGameRequestSave {
+		buffs, err := winterBuffList(ctx, tx.Queries, tx.commanderID, now)
+		if err != nil {
+			return nil, err
+		}
+		if len(buffs.BuffList) == 0 || buffs.BuffList[0].GetId() != args[2] {
+			return nil, errRefused
+		}
+		tx.push(buffs)
 	}
 	values, err := tx.ListMiniGameValues(ctx, db.ListMiniGameValuesParams{CommanderID: tx.commanderID, GameID: config.ID})
 	if err != nil {
@@ -533,6 +590,12 @@ func miniGameSpecialOp(tx *Tx, config miniGameConfig, open bool, args []uint32, 
 		lists[miniGameShrineShipsCards] = &protobuf.KEYVALUELIST_P26{Key: proto.Uint32(miniGameShrineShipsCards)}
 	}
 	for _, value := range values {
+		if config.ID == winterCardGame && value.ListKey == miniGameShrineShipsCards {
+			value.Value = config.winterCardChoice(value.Value)
+			if value.Value == 0 || value.Key == 0 || value.Key > shrineDays {
+				continue
+			}
+		}
 		list, ok := lists[value.ListKey]
 		if !ok {
 			list = &protobuf.KEYVALUELIST_P26{Key: proto.Uint32(value.ListKey)}
@@ -545,6 +608,72 @@ func miniGameSpecialOp(tx *Tx, config miniGameConfig, open bool, args []uint32, 
 	for _, key := range slices.Sorted(maps.Keys(lists)) {
 		reply.Date1KeyValueList = append(reply.Date1KeyValueList, lists[key])
 	}
+	return reply, nil
+}
+
+// winterHarvest validates the ledger and aggregate before any payment.
+// Fetch reports remaining turns and the total. A successful purchase
+// reports only the updated total, as the client spends one turn locally.
+func (tx *Tx) winterHarvest(config miniGameConfig, data db.CommanderMinigameDatum, args []uint32, now time.Time) (*protobuf.MINIGAMEDATA, error) {
+	fetch := len(args) == 2 && args[1] == miniGameRequestFetch
+	buy := len(args) == 3 && args[1] == miniGameRequestSave && config.winterChoice(args[2])
+	if (!fetch && !buy) || args[0] != winterWishGame {
+		return nil, errRefused
+	}
+	reply, err := tx.winterHarvestBalance(config, data, now)
+	if err != nil {
+		return nil, err
+	}
+	// Close the previous interval even when a new 145 follows an expired one.
+	if err := settleWinterSecretary(tx.ctx, tx.Queries, tx.commanderID, now, 0); err != nil {
+		return nil, err
+	}
+	if fetch {
+		return reply, nil
+	}
+	left, total := reply.Datas[0], reply.Datas[1]
+	if left == 0 || total > ^uint32(0)-config.shrineCost || now.Unix() <= 0 || now.Unix() > int64(^uint32(0))-winterLifetime {
+		return nil, errRefused
+	}
+	id, stamp := args[2], uint32(now.Unix())
+	if len(data.Datas) == 0 {
+		data.Datas = db.IDList{winterLedgerVersion}
+	} else {
+		// There is no request number. Refuse a refresh of the current
+		// selection and a replay of any choice made in this same second.
+		last := len(data.Datas) - 1
+		if stamp < data.Datas[last] || (data.Datas[last-1] == id && stamp <= data.Datas[last]+winterLifetime) {
+			return nil, errRefused
+		}
+		for i := last; i > 0 && data.Datas[i] == stamp; i -= 2 {
+			if data.Datas[i-1] == id {
+				return nil, errRefused
+			}
+		}
+	}
+	if err := tx.SpendResource(ResourceGold, config.shrineCost); err != nil {
+		return nil, err
+	}
+	data.Datas = append(data.Datas, id, stamp)
+	data.Count, data.CountDay = left-1, startOfDay(now).Unix()
+	data.Gold += config.shrineCost
+	if err := tx.SaveMiniGameData(tx.ctx, db.SaveMiniGameDataParams(data)); err != nil {
+		return nil, err
+	}
+	if id == 145 {
+		if err := settleWinterSecretary(tx.ctx, tx.Queries, tx.commanderID, now, 0); err != nil {
+			return nil, err
+		}
+	}
+	buffs, err := winterBuffList(tx.ctx, tx.Queries, tx.commanderID, now)
+	if err != nil {
+		return nil, err
+	}
+	if len(buffs.BuffList) == 0 || buffs.BuffList[len(buffs.BuffList)-1].GetId() != id {
+		return nil, errRefused
+	}
+	tx.push(buffs)
+	reply.Datas = []uint32{total + config.shrineCost}
 	return reply, nil
 }
 

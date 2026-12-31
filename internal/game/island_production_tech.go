@@ -11,6 +11,7 @@ import (
 	"github.com/ggmolly/belfast/internal/connection"
 	"github.com/ggmolly/belfast/internal/gamedata"
 	"github.com/ggmolly/belfast/internal/protobuf"
+	"github.com/ggmolly/belfast/internal/region"
 )
 
 // Island Technologies (IslandTechnologyAgency, IslandTechnology): each
@@ -44,6 +45,8 @@ var (
 	productionTechByFormula map[uint32]uint32
 	// what a finished technology grants (server content)
 	productionTechAwards map[uint32][][3]uint32
+	// Characters whose invite_item is a configured CN research reward.
+	productionTechLetters map[uint32]uint32
 )
 
 func loadProductionTechData() error {
@@ -61,6 +64,91 @@ func loadProductionTechData() error {
 	}
 	if err := json.Unmarshal(raw, &productionTechAwards); err != nil {
 		return fmt.Errorf("server content island_tech_awards.json: %w", err)
+	}
+	return nil
+}
+
+// Run after all island tables have loaded. The independent loaders run in
+// parallel, including characters, inventory and the technology tables.
+func prepareIslandTechAwards() error {
+	productionTechLetters = make(map[uint32]uint32)
+	if region.Current() != "CN" {
+		return nil
+	}
+	unlocks := make(map[uint32]bool)
+	for id, awards := range productionTechAwards {
+		if _, ok := productionTechs[id]; !ok || len(awards) == 0 {
+			return fmt.Errorf("island_tech_awards: unknown or empty technology %d", id)
+		}
+		for _, award := range awards {
+			key := award[1]
+			if key == 0 || award[2] != 1 {
+				return fmt.Errorf("island_tech_awards: invalid reward %v for %d", award, id)
+			}
+			switch award[0] {
+			case dropTypeIslandAbility:
+				if _, ok := islandAbilities[key]; !ok || unlocks[key] {
+					return fmt.Errorf("island_tech_awards: missing or repeated ability %d", key)
+				}
+				unlocks[key] = true
+			case dropTypeIslandItem:
+				if _, ok := islandItems[key]; !ok {
+					return gamedata.Missing("island_item_data_template", "technology %d item %d", id, key)
+				}
+				for shipID, ship := range islandShipConfigs {
+					if ship.InviteItem == key {
+						productionTechLetters[shipID] = key
+					}
+				}
+			default:
+				return fmt.Errorf("island_tech_awards: unexpected reward %v for %d", award, id)
+			}
+		}
+	}
+	// Filter the defaults only. An older island keeps all existing unlocks.
+	islandStart.abilities = slices.DeleteFunc(islandStart.abilities, func(id uint32) bool { return unlocks[id] })
+	return nil
+}
+
+// A save from before the award table can have finished research without
+// its permanent unlocks. Repair those on the owner's full island refresh.
+// A missing warehouse letter may already have been used.
+func (tx *Tx) restoreTechAbilities(state *islandState) error {
+	if region.Current() != "CN" {
+		return nil
+	}
+	// Older gardens may already own the ability but lack its field or
+	// delegation area. Replaying a drop would skip an owned ability.
+	for _, id := range state.public().GetAbilityList() {
+		ability := productionAbilities[id]
+		if ability.Type == islandAbilitySlot && productionSlots[ability.Effect].Place == productionPlaceGarden {
+			state.ensureProductionSlot(ability.Effect)
+		}
+	}
+	finished := slices.Clone(state.public().GetTech().GetFinishList())
+	// The CN series order puts sites before their slots and rods in rank order.
+	slices.Sort(finished)
+	var missing []*protobuf.DROPINFO
+	for _, id := range slices.Compact(finished) {
+		for _, award := range productionTechAwards[id] {
+			if award[0] == dropTypeIslandAbility && !state.productionHasAbility(award[1]) {
+				missing = append(missing, dropInfo(award[0], award[1], 1))
+			}
+		}
+	}
+	missing = state.withFirstBerth(missing)
+	if len(missing) == 0 {
+		return nil
+	}
+	// A partial save may already own a later rod. Restoring an earlier
+	// rank must not replace it as the active rod.
+	fish := state.private().GetFishSys()
+	rod := fish.GetFishRod()
+	if err := tx.addIslandDrops(missing); err != nil {
+		return err
+	}
+	if rod > fish.GetFishRod() {
+		fish.FishRod = proto.Uint32(rod)
 	}
 	return nil
 }
@@ -90,7 +178,7 @@ func (state *islandState) techFinished(id uint32) uint32 {
 func (tx *Tx) finishTech(state *islandState, id uint32) ([]*protobuf.DROPINFO, error) {
 	config, ok := productionTechs[id]
 	if !ok {
-		return nil, nil
+		return nil, errRefused
 	}
 	public := state.public()
 	if public.Tech == nil {
@@ -116,7 +204,10 @@ func (tx *Tx) finishTech(state *islandState, id uint32) ([]*protobuf.DROPINFO, e
 	}
 	var drops []*protobuf.DROPINFO
 	for _, award := range productionTechAwards[id] {
-		drops = append(drops, &protobuf.DROPINFO{Type: proto.Uint32(award[0]), Id: proto.Uint32(award[1]), Number: proto.Uint32(award[2])})
+		if award[0] == dropTypeIslandAbility && state.productionHasAbility(award[1]) {
+			continue
+		}
+		drops = append(drops, dropInfo(award[0], award[1], award[2]))
 	}
 	return drops, nil
 }

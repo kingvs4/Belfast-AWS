@@ -18,6 +18,7 @@ func TestShop51216LoanOwnership(t *testing.T) {
 			ctx := context.Background()
 			id := player.ID
 			client := &connection.Client{CommanderID: id}
+			must(t, g.DB.AddCommonFlag(ctx, db.AddCommonFlagParams{CommanderID: id, FlagID: 1000011}))
 			closed := activityConfigs[loan]
 			if closed.ConfigID != template || closed.Time.Open(time.Now()) || activityConfigs[shop].Time.Open(time.Now()) {
 				t.Fatal("expected the stopped shop and loan for 801101")
@@ -40,6 +41,13 @@ func TestShop51216LoanOwnership(t *testing.T) {
 				}
 				if walletPT(t, g, id, 66143) != converted || rf126Ships(t, g, id, template) != copies {
 					t.Fatalf("want %d conversions and %d ships", converted, copies)
+				}
+				ships, err := g.DB.ListShipsByCommander(ctx, id)
+				must(t, err)
+				for _, row := range ships {
+					if row.TemplateID == template && (row.IsLocked != (bought == 1) || row.Intimacy != 8100) {
+						t.Fatalf("ship %d: locked=%v intimacy=%d", row.ID, row.IsLocked, row.Intimacy)
+					}
 				}
 			}
 			buy(4501, 1)

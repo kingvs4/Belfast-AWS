@@ -345,10 +345,8 @@ func newHandArea(slotID uint32) *protobuf.PB_ISLAND_HAND_AREA {
 }
 
 // newAppointArea is a delegation slot with no delegation yet: a ranch slot
-// starts with its animals there from the start (unlock 0). GUESS: the
-// client's own InitSlotRoleDataByAbility reads an unlock_type column the
-// table doesn't have, so it starts ability-unlocked ranch slots empty; the
-// sites' own slots get the free animals.
+// starts with its free animals (island_ranch_animal.unlock 0), including
+// a ranch slot opened later by technology.
 func newAppointArea(slotID uint32) *protobuf.PB_ISLAND_APPOINT_AREA {
 	area := &protobuf.PB_ISLAND_APPOINT_AREA{Id: proto.Uint32(slotID)}
 	if productionSlots[slotID].Type == productionSlotRanch {
@@ -410,6 +408,26 @@ func repairIslandBuilding(build *protobuf.PB_ISLAND_BUILD) {
 	}
 }
 
+// A saved unlock can outlive its slot. Only supply missing areas so a
+// refresh cannot replace a crop, delegation or ranch expansion.
+func (state *islandState) ensureProductionSlot(id uint32) {
+	slot, ok := productionSlots[id]
+	build := state.building(slot.Place)
+	if !ok || build == nil {
+		return
+	}
+	switch slot.Type {
+	case productionSlotHand:
+		if handArea(build, id) == nil {
+			build.HandList = append(build.HandList, newHandArea(id))
+		}
+	case productionSlotDelegation, productionSlotRanch:
+		if appointArea(build, id) == nil {
+			build.AppointList = append(build.AppointList, newAppointArea(id))
+		}
+	}
+}
+
 // islandAbilityGained runs when the island gains an ability
 // (island_ability_template), from any reward, doing what the client does
 // itself (IslandDropHelper.HandleIslandAbilityByType) or is told:
@@ -438,22 +456,7 @@ func (tx *Tx) islandAbilityGained(state *islandState, id uint32) error {
 		public.BuildList = append(public.BuildList, build)
 		tx.push(&protobuf.SC_21519{Build: proto.Clone(build).(*protobuf.PB_ISLAND_BUILD)})
 	case islandAbilitySlot:
-		slot, ok := productionSlots[ability.Effect]
-		build := state.building(slot.Place)
-		if !ok || build == nil {
-			return nil
-		}
-		switch slot.Type {
-		case productionSlotHand:
-			if !slices.ContainsFunc(build.HandList, func(area *protobuf.PB_ISLAND_HAND_AREA) bool { return area.GetId() == ability.Effect }) {
-				build.HandList = append(build.HandList, newHandArea(ability.Effect))
-			}
-		case productionSlotDelegation, productionSlotRanch:
-			if appointArea(build, ability.Effect) == nil {
-				area := &protobuf.PB_ISLAND_APPOINT_AREA{Id: proto.Uint32(ability.Effect)}
-				build.AppointList = append(build.AppointList, area)
-			}
-		}
+		state.ensureProductionSlot(ability.Effect)
 	case islandAbilityAnimal:
 		animal, ok := productionAnimals[ability.Effect]
 		build := state.building(productionSlots[animal.SlotID].Place)

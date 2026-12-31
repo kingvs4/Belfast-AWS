@@ -151,8 +151,8 @@ func TestMiniGameHubTicketsAndStages(t *testing.T) {
 	// day 1, one ticket: the first day's drop
 	complete()
 	used("day 1", 1)
-	if got := mgItem(t, g, id, mgStage1Item); got != 2 {
-		t.Fatalf("day 1: item %d x%d, want 2", mgStage1Item, got)
+	if mgItem(t, g, id, mgStage1Item) != 0 || mysteryInventory(t, g, id, mgStage1Item) != 2 {
+		t.Fatal("day 1 must give two T2 blueprints")
 	}
 	// no ticket left today
 	gold := voteResource(t, g, id, ResourceGold)

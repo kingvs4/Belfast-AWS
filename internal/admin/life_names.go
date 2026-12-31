@@ -159,6 +159,7 @@ type lifeTables struct {
 	specials      map[uint32]string // secretary_special_ship
 	iconFrames    map[uint32]string // item_data_frame (playerTables)
 	chatFrames    map[uint32]string // item_data_chat (playerTables)
+	combatUIs     map[uint32]string // item_data_battleui
 	covers        map[uint32]string // livingarea_cover
 	coverIcons    map[uint32]string // livingarea_cover icon_res: livingareacover/<icon_res>
 	children      map[uint32]string // child2_data, the new Project Identity
@@ -257,6 +258,7 @@ var loadLifeTables = sync.OnceValues(func() (*lifeTables, error) {
 	for table, into := range map[string]*map[uint32]string{
 		"secretary_special_ship": &tables.specials,
 		"livingarea_cover":       &tables.covers,
+		"item_data_battleui":     &tables.combatUIs,
 		"child2_data":            &tables.children,
 	} {
 		if *into, err = names(table); err != nil {

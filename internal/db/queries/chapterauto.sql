@@ -25,8 +25,8 @@ DELETE FROM chapter_auto_tickets WHERE commander_id = ? AND (expire_at < ? OR co
 SELECT * FROM chapter_auto_battles WHERE commander_id = ? ORDER BY seq;
 
 -- name: AddChapterAutoBattle :exec
-INSERT INTO chapter_auto_battles (commander_id, seq, type, chapter_id, finish_at, ticket_expire_at, seconds)
-VALUES (?, ?, ?, ?, ?, ?, ?);
+INSERT INTO chapter_auto_battles (commander_id, seq, type, chapter_id, finish_at, ticket_expire_at, seconds, rush_paid)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: DeleteChapterAutoBattles :exec
 DELETE FROM chapter_auto_battles WHERE commander_id = ?;

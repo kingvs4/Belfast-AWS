@@ -335,7 +335,7 @@ func (game *Game) activityList(ctx context.Context, commander db.Commander) (*pr
 		townInfo(info, config, state, keyValues[config.ID], now)
 		// a TOWN2's workplaces, slots, gold, 元宝 and gold ever got (activitytown2.go, 补丁 98)
 		town2Info(info, config, state, keyValues[config.ID], now)
-		if config.Type == activityTypeCruise {
+		if config.Type == activityTypeCruise || config.Type == activityTypePtHei5 {
 			info.Data2List = cruisePayClaims(keyValues[config.ID])
 		}
 		reply.ActivityList = append(reply.ActivityList, info)
@@ -526,7 +526,7 @@ func (game *Game) handleActivityOperation(client *connection.Client, req *protob
 				return client.Send(&protobuf.SC_11203{Result: result(errRefused)})
 			}
 			return game.activityAwardOperation(client, config, req)
-		case activityTypeLevelAward, activityTypeStoryAward:
+		case activityTypeLevelAward, activityTypeStoryAward, activityTypePtHei5:
 			return game.activityAwardOperation(client, config, req)
 		}
 	}
@@ -1044,9 +1044,18 @@ func (tx *Tx) openTaskListDays(config activityConfig, now time.Time) error {
 	if open == 0 {
 		return errRefused
 	}
+	if (config.ID == winterReturnPage || config.ID == winterLoginPage) && len(winterTaskSchedule(config)) == 0 {
+		return errRefused
+	}
 	var due []uint32
 	for _, day := range days[:open] {
 		due = append(due, day...)
+	}
+	if config.ID == blackSunActivity {
+		if len(blackSunSchedule(config)) == 0 || blackSunTaskClosed(blackSunStoryTask) {
+			return errRefused
+		}
+		due = append(due, blackSunStoryTask)
 	}
 	added, err := acceptTasks(tx.ctx, tx.Queries, tx.commanderID, due, uint32(now.Unix()))
 	if err != nil {
@@ -1054,6 +1063,24 @@ func (tx *Tx) openTaskListDays(config activityConfig, now time.Time) error {
 	}
 	if added != nil {
 		tx.push(added)
+	}
+	if config.ID == winterReturnPage {
+		changed, err := syncWinterReturn(tx.ctx, tx.Queries, tx.commanderID, now)
+		if err != nil {
+			return err
+		}
+		if changed != nil {
+			tx.push(changed)
+		}
+	}
+	if config.ID == blackSunActivity {
+		changed, err := syncBlackSunProgress(tx.ctx, tx.Queries, tx.commanderID)
+		if err != nil {
+			return err
+		}
+		if changed != nil {
+			tx.push(changed)
+		}
 	}
 	state.Data3, err = taskListDisplayDay(tx.ctx, tx.Queries, tx.commanderID, days, open)
 	if err != nil {

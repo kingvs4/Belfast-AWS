@@ -4,8 +4,6 @@ import (
 	"context"
 	"slices"
 
-	"google.golang.org/protobuf/proto"
-
 	"github.com/ggmolly/belfast/internal/connection"
 	"github.com/ggmolly/belfast/internal/db"
 	"github.com/ggmolly/belfast/internal/protobuf"
@@ -96,15 +94,6 @@ func (tx *Tx) retireShips(ids []uint32) error {
 			drops = mergeDrop(drops, item.GetType(), item.GetId(), item.GetNumber())
 		}
 	}
-	// belfast keeps no Specialized Core limit counter (SC_15001 limit_list
-	// says 0), so all of urpt_chapter_max is left
-	drops = slices.DeleteFunc(drops, func(drop *protobuf.DROPINFO) bool {
-		if drop.GetType() != dropTypeVItem || drop.GetId() != vitemSpecializedCore {
-			return false
-		}
-		drop.Number = proto.Uint32(min(drop.GetNumber(), specializedCoreCap[1]))
-		return drop.GetNumber() == 0
-	})
 	if err := tx.AddResource(ResourceGold, gold); err != nil {
 		return err
 	}

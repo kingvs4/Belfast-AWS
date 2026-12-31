@@ -192,6 +192,29 @@ func (game *Game) newDay(client *connection.Client, day time.Time) error {
 			return err
 		}
 	}
+	if winterOpen(day) {
+		if err := game.DB.InTx(ctx, func(q *db.Queries) error {
+			return settleWinterSecretary(ctx, q, client.CommanderID, day, 0)
+		}); err != nil {
+			return err
+		}
+	}
+	if _, open := openActivity(7307, day); open {
+		var progress *protobuf.SC_20202
+		err := game.DB.InTx(ctx, func(q *db.Queries) error {
+			var err error
+			progress, err = syncWinterLogin(ctx, q, client.CommanderID, day)
+			return err
+		})
+		if err != nil {
+			return err
+		}
+		if progress != nil {
+			if err := client.Push(progress); err != nil {
+				return err
+			}
+		}
+	}
 	return client.Push(&protobuf.SC_20015{Time: proto.Uint32(uint32(day.Unix()))})
 }
 

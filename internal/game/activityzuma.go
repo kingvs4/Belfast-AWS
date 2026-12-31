@@ -41,8 +41,8 @@ import (
 // Not stated by the page (logged in notes\自拟数值登记.md): how many 外观装备箱
 // the extra stage gives (1), how many 温泉青行灯 the 9.20 round gives (the cell
 // has no number: 1). Read, not stated: the generic names of the wiki's items:
-// 未知教材T3 / 科技箱T4 / 未知改造图纸T3 are paid as the virtual items 54006 /
-// 54034 / 54051 (the family activity_event_pt uses for the same names), 温泉手牌
+// 未知教材T3 / 科技箱T4 / 未知改造图纸T3 use IDs 54006 / 54034 / 54051.
+// The tech box and blueprint are drawn before the reply. 温泉手牌
 // as 59486 (virtual_type 24, link 4981: the 温泉 activity's own item). The
 // 庆典邀请函 is the item 60423: item_usage_invitation lists exactly the page's
 // eight ships (巴尔的摩 布莱默顿 威尔士亲王 黛朵 可畏 能代 长门 扎拉) for it.
@@ -218,7 +218,8 @@ func (game *Game) zumaOperation(client *connection.Client, config activityConfig
 			default:
 				return errRefused
 			}
-			if err := tx.grantDrops(reply.AwardList); err != nil {
+			reply.AwardList, err = tx.grantPackRewards(reply.AwardList)
+			if err != nil {
 				return err
 			}
 			return tx.SaveActivity(tx.ctx, db.SaveActivityParams(state))

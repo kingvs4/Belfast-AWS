@@ -239,7 +239,15 @@ func (game *Game) handleIslandStartDelegation(client *connection.Client, req *pr
 		if place == productionPlaceTechnoloy {
 			tech, ok := productionTechs[productionTechByFormula[formulaID]]
 			done := state.techFinished(productionTechByFormula[formulaID])
-			if !ok || (tech.once() && done > 0) || (!tech.once() && len(tech.TechRepeat) > 1 && tech.TechRepeat[1] > 0 && done >= tech.TechRepeat[1]) {
+			// A second research slot cannot pay for the same one-time
+			// technology while it is running or waiting for collection.
+			pending := slices.ContainsFunc(build.ShipAppointList, func(job *protobuf.PB_ISLAND_SHIP_APPOINT) bool {
+				return job.GetFormulaId() == formulaID
+			}) || slices.ContainsFunc(build.AwardList, func(award *protobuf.PB_ISLAND_APPOINT_AREA_AWARD) bool {
+				return award.GetFormulaId() == formulaID
+			})
+			limitReached := !tech.once() && len(tech.TechRepeat) > 1 && tech.TechRepeat[1] > 0 && done >= tech.TechRepeat[1]
+			if !ok || (tech.once() && (done > 0 || pending)) || limitReached {
 				reply.Result = result(errRefused)
 				return nil
 			}
@@ -510,6 +518,12 @@ func (game *Game) handleIslandDelegationAward(client *connection.Client, req *pr
 				return nil
 			}
 			formulaID = award.GetFormulaId()
+			if place == productionPlaceTechnoloy {
+				cycles := award.GetFormulaDropList()
+				if len(cycles) == 0 || cycles[0].GetId() != formulaID || cycles[0].GetNum() == 0 {
+					return errRefused
+				}
+			}
 			made = productionReturn{main: award.GetMainNum(), other: award.GetOtherNum()}
 			if list := award.GetFormulaDropList(); len(list) > 0 {
 				made.cycles = list[0].GetNum()
@@ -578,6 +592,9 @@ func (game *Game) handleIslandDelegationAward(client *connection.Client, req *pr
 		reply.FormulaId = proto.Uint32(formulaID)
 		return nil
 	})
+	if refused(err) {
+		return client.Send(&protobuf.SC_21506{Result: result(err)})
+	}
 	if err != nil {
 		return err
 	}

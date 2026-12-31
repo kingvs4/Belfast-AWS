@@ -1052,7 +1052,7 @@ func (game *Game) AdminGetLook(ctx context.Context, commanderID uint32) (AdminLo
 	}
 	look.SpecialOptions = slices.Sorted(maps.Keys(educateSecretaries))
 	look.IconFrames, look.ChatFrames, look.Covers = []uint32{defaultAppearance}, []uint32{defaultAppearance}, []uint32{defaultAppearance}
-	frames, err := q.ListAttireFrames(ctx, commanderID)
+	frames, err := activeAttireFrames(ctx, q, commanderID)
 	if err != nil {
 		return look, err
 	}
@@ -1095,7 +1095,6 @@ func (game *Game) AdminSetLook(ctx context.Context, commanderID uint32, look Adm
 	if _, ok := educateSecretaries[look.ChildDisplay]; !ok && look.ChildDisplay != 0 {
 		return false, adminRefused("special secretary %d: refused", look.ChildDisplay)
 	}
-	known := map[uint32]map[uint32]struct{}{dropTypeIconFrame: iconFrames, dropTypeChatFrame: chatFrames, dropTypeCover: covers}
 	parts := [][2]uint32{{dropTypeIconFrame, look.IconFrame}, {dropTypeChatFrame, look.ChatFrame}, {dropTypeCover, look.Cover}}
 	return game.EditCommanderRows(ctx, commanderID, func(q *db.Queries) error {
 		seen := map[uint32]bool{}
@@ -1119,7 +1118,7 @@ func (game *Game) AdminSetLook(ctx context.Context, commanderID uint32, look Adm
 			}
 		}
 		for _, part := range parts {
-			if _, ok := known[part[0]][part[1]]; !ok && part[1] != defaultAppearance {
+			if _, ok := attireTable(part[0])[part[1]]; !ok && part[1] != defaultAppearance {
 				return adminRefused("appearance %d: refused", part[1])
 			}
 			if owned, err := ownsAttire(ctx, q, commanderID, part[0], part[1]); err != nil {
@@ -1127,6 +1126,9 @@ func (game *Game) AdminSetLook(ctx context.Context, commanderID uint32, look Adm
 			} else if !owned {
 				return adminRefused("appearance %d not owned: refused", part[1])
 			}
+		}
+		if err := settleWinterSecretary(ctx, q, commanderID, time.Now(), look.Secretaries[0]); err != nil {
+			return err
 		}
 		if err := q.DeleteSecretaries(ctx, commanderID); err != nil {
 			return err

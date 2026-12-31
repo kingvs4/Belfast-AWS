@@ -117,10 +117,8 @@ func TestDailyBonusDrops(t *testing.T) {
 			}
 		}
 	}
-	// 401's "unknown tech box T4" (54034) has no content list in the data (the
-	// stages' own drops of it are left out the same way): nothing to give
-	if got := dsbDrops(t, g, p.ID, 401, 1); len(got) != 0 {
-		t.Fatalf("challenge 401 gave %v", got)
+	for _, times := range []uint32{1, 3} {
+		checkMysteryDraw(t, dsbDrops(t, g, p.ID, 401, times), 54034, 2*times)
 	}
 	for id := range dailyLevels {
 		if id != 201 && id != 301 && id != 401 && id != 601 {

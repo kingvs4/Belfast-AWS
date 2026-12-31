@@ -363,9 +363,7 @@ func (game *Game) finishClue(client *connection.Client, req *protobuf.CS_40003) 
 	if first := statShips[0]; slices.Contains(run.ships, first) {
 		flagship = first
 	}
-	ships := settleBattleShips(req.GetStatistics(), byID, func(ship db.Ship) uint32 {
-		return shipBattleExp(expedition, 1, score, ship, ship.ID == flagship, ship.ID == mvp)
-	}, win, flagship, mvp)
+	ships := settleBattleShips(req.GetStatistics(), byID, expedition, 1, score, flagship, mvp, now)
 	reply := &protobuf.SC_40004{
 		Result:      result(nil),
 		Mvp:         proto.Uint32(mvp),

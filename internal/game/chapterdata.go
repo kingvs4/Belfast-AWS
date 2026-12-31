@@ -44,12 +44,14 @@ type ambushRatio struct {
 type chapterTemplate struct {
 	id           uint32
 	mapID        uint32 // expedition_data_by_map
+	dailyLimit   uint32 // chapter_template.count, zero for unlimited
 	oil          uint32 // oil spent to sortie
 	oilLimits    []*int64 // use_oil_limit: mob, boss, submarine, in that order
 	time         uint32 // seconds the sortie stays open
 	ammoTotal    uint32
 	ammoSubmarine uint32 // chapter_template.ammo_submarine, added to sub ship ammo
 	progressBoss uint32 // progress gained per boss kill
+	fullClearTarget uint32 // third star for defeating all enemies, zero for other rules
 	grids        []chapterGrid
 	enemies      []weightedExpedition // expedition_id_weight_list
 	// enemies / elites per wave (enemy_refresh, elite_refresh), the first
@@ -84,12 +86,15 @@ var chapterTemplates map[uint32]*chapterTemplate
 // chapter_template row
 type chapterConfig struct {
 	Map          uint32 `json:"map"`
+	Count        uint32 `json:"count"`
 	Oil          uint32          `json:"oil"`
 	OilLimits    json.RawMessage `json:"use_oil_limit"`
 	Time         uint32 `json:"time"`
 	AmmoTotal    uint32 `json:"ammo_total"`
 	AmmoSubmarine uint32 `json:"ammo_submarine"`
 	ProgressBoss uint32 `json:"progress_boss"`
+	Star3        uint32 `json:"star_require_3"`
+	Num3         uint32 `json:"num_3"`
 	// [row, column, walkable, kind], walkable a boolean or 0/1
 	Grids                  [][4]any   `json:"grids"`
 	ExpeditionIDWeightList [][]uint32 `json:"expedition_id_weight_list"`
@@ -162,6 +167,7 @@ var itemSpecializedCore uint32
 var (
 	flagshipExpPercent  uint32 // flagship_exp_percent
 	mvpExpPercent       uint32 // mvp_exp_percent
+	eliteQuota          uint32 // elite_quota
 	battleConsumeEnergy uint32 // battle_consume_energy
 	expOverflowMax      uint32 // exp_overflow_max
 	levelGetProficency  uint32 // level_get_proficency
@@ -169,6 +175,7 @@ var (
 
 // gamesetValues are the gameset settings loadChapterData reads.
 var gamesetValues = map[string]*uint32{
+	"elite_quota":           &eliteQuota,
 	"flagship_exp_percent":  &flagshipExpPercent,
 	"mvp_exp_percent":       &mvpExpPercent,
 	"battle_consume_energy": &battleConsumeEnergy,
@@ -243,6 +250,7 @@ func loadChapterData() error {
 		template := &chapterTemplate{
 			id:           id,
 			mapID:        row.Map,
+			dailyLimit:   row.Count,
 			oil:          row.Oil,
 			time:         row.Time,
 			ammoTotal:    row.AmmoTotal,
@@ -253,6 +261,9 @@ func loadChapterData() error {
 			isAmbush:     row.IsAmbush != 0,
 			ambushes:     row.AmbushExpeditionList,
 			avoidRatio:   row.AvoidRatio,
+		}
+		if row.Star3 == 3 { // ChapterConst.AchieveType3
+			template.fullClearTarget = row.Num3
 		}
 		// Older snapshots represent a missing cap with an empty object.
 		// Decode separately so a legacy representation cannot drop the chapter.

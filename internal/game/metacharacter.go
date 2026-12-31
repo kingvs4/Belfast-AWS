@@ -267,6 +267,20 @@ func (game *Game) handleMetaTacticsLevelUp(client *connection.Client, req *proto
 	return client.Send(&protobuf.SC_63310{Result: result(err), SwitchCnt: proto.Uint32(left)})
 }
 
+// advanceMetaSkill applies both book and mission exp to the same thresholds.
+func advanceMetaSkill(skill, level, exp uint32) (uint32, uint32) {
+	top := metaSkillMaxLevel(skill)
+	for level < top {
+		task, ok := metaSkillTasksByLevel[skill][level]
+		if !ok || exp < task.NeedExp {
+			return level, exp
+		}
+		exp -= task.NeedExp
+		level++
+	}
+	return level, 0
+}
+
 // handleMetaQuickTactics answers MetaQuickTacticsCommand
 // (metaquicktacticscommand.lua): feeds META skill books (ITEM_INFO id/num,
 // each worth its usage_arg exp) to an unlocked research skill below its max
@@ -311,17 +325,7 @@ func (game *Game) handleMetaQuickTactics(client *connection.Client, req *protobu
 				exp += s.Exp
 			}
 		}
-		for level < top {
-			task, ok := metaSkillTasksByLevel[skill][level]
-			if !ok || exp < task.NeedExp {
-				break
-			}
-			exp -= task.NeedExp
-			level++
-		}
-		if level >= top {
-			exp = 0
-		}
+		level, exp = advanceMetaSkill(skill, level, exp)
 		reply.Level, reply.Exp = proto.Uint32(level), proto.Uint32(exp)
 		return tx.SetShipSkillExp(tx.ctx, db.SetShipSkillExpParams{Level: level, Exp: exp, ShipID: t.ship.ID, SkillID: skill})
 	})

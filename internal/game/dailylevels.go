@@ -320,9 +320,36 @@ func dailyCounts(ctx context.Context, queries *db.Queries, commanderID uint32, n
 }
 
 // dailyLevelState is the login's SC_13201 (DailyLevelProxy): the attempts
-// spent this period and the stages that can be quick battled. Hard mode and
-// escort counts aren't kept.
+// spent this period, quick stages, shared Hard wins and limited chapters.
 func dailyLevelState(ctx context.Context, queries *db.Queries, commanderID uint32, now time.Time) (*protobuf.SC_13201, error) {
+	msg, err := dailyRaidState(ctx, queries, commanderID, now)
+	if err != nil {
+		return nil, err
+	}
+	day, err := readChapterDay(ctx, queries, commanderID, now)
+	if err != nil {
+		return nil, err
+	}
+	msg.EliteExpeditionCount = proto.Uint32(day.elite)
+	if !day.current {
+		return msg, nil
+	}
+	rows, err := queries.ListChapterProgress(ctx, commanderID)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		chapter := chapterTemplates[row.ChapterID]
+		if chapter != nil && chapter.dailyLimit > 0 && row.TodayDefeatCount > 0 {
+			msg.ChapterCountList = append(msg.ChapterCountList, &protobuf.EXPEDITION_DAILY_COUNT{
+				Id: proto.Uint32(row.ChapterID), Count: proto.Uint32(row.TodayDefeatCount),
+			})
+		}
+	}
+	return msg, nil
+}
+
+func dailyRaidState(ctx context.Context, queries *db.Queries, commanderID uint32, now time.Time) (*protobuf.SC_13201, error) {
 	counts, err := dailyCounts(ctx, queries, commanderID, now)
 	if err != nil {
 		return nil, err
@@ -463,9 +490,7 @@ func (game *Game) finishDaily(client *connection.Client, req *protobuf.CS_40003)
 	if req.GetSystem() == systemRoutine && len(stats) > 0 {
 		flagship = stats[0].GetShipId()
 	}
-	ships := settleBattleShips(stats, byID, func(ship db.Ship) uint32 {
-		return shipBattleExp(expedition, 1, score, ship, ship.ID == flagship, ship.ID == mvp)
-	}, true, flagship, mvp)
+	ships := settleBattleShips(stats, byID, expedition, 1, score, flagship, mvp, now)
 	reply.ShipExpList = ships.exps
 	err = game.tx(ctx, client, func(tx *Tx) error {
 		tx.event(ships.events...)
@@ -522,24 +547,29 @@ func (game *Game) finishDaily(client *connection.Client, req *protobuf.CS_40003)
 	return client.Send(reply)
 }
 
-// handleQuitBattle answers QuitBattleCommand (controller/command/stage/
-// quitbattlecommand.lua, CS_40005): the client giving up a battle it
-// started. Nothing is held between CS_40001 and CS_40003 (attempts and
-// rewards are only settled by a finish), so there is nothing to undo; the
-// client only reads result (a tip on non-zero). Built from the Lua alone:
-// the command isn't registered in the current client (GAME.QUIT_BATTLE only
-// stops the battle scene), so it was never captured.
+// handleQuitBattle clears only the current system's pending battle.
+// A BossRush withdrawal preserves completed battles and the entry cost.
 //
 //belfast:static
 func (game *Game) handleQuitBattle(client *connection.Client, req *protobuf.CS_40005) error {
-	if req.GetSystem() == systemScenario || req.GetSystem() == systemWorldBoss {
+	switch req.GetSystem() {
+	case systemScenario, systemWorldBoss, systemBossRush, systemBossRushEX:
 		err := game.tx(context.Background(), client, func(tx *Tx) error {
-			if req.GetSystem() == systemScenario {
+			switch req.GetSystem() {
+			case systemScenario:
 				return tx.DeleteCampaignBattleBeginning(tx.ctx, tx.commanderID)
+			case systemWorldBoss:
+				return tx.ClearPendingWorldBossAssists(tx.ctx, tx.commanderID)
+			default:
+				return tx.quitBossRush(req.GetSystem())
 			}
-			return tx.ClearPendingWorldBossAssists(tx.ctx, tx.commanderID)
 		})
-		if err != nil { return err }
+		if refused(err) {
+			return client.Send(&protobuf.SC_40006{Result: result(err)})
+		}
+		if err != nil {
+			return err
+		}
 	}
 	return client.Send(&protobuf.SC_40006{Result: result(nil)})
 }

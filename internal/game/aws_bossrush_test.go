@@ -22,12 +22,11 @@ const (
 )
 
 type brFixture struct {
-	g        *Game
-	client   *connection.Client
-	player   db.Commander
-	surface  []uint32 // three surface ships
-	sub      uint32
-	captured *protobuf.SC_40009
+	g       *Game
+	client  *connection.Client
+	player  db.Commander
+	surface []uint32 // three surface ships
+	sub     uint32
 }
 
 func newBossRushFixture(t *testing.T) brFixture {
@@ -35,12 +34,19 @@ func newBossRushFixture(t *testing.T) brFixture {
 	g, p, surface, sub, _ := submarineFixture(t)
 	openForTest(t, brActivity)
 	openForTest(t, 51404)
-	setBossRushRun(p.ID, nil)
-	t.Cleanup(func() { setBossRushRun(p.ID, nil) })
 	return brFixture{
 		g: g, client: &connection.Client{CommanderID: p.ID}, player: p, sub: sub.ID,
 		surface: []uint32{surface.ID, addManualFixtureShip(t, g, p.ID, 30).ID, addManualFixtureShip(t, g, p.ID, 30).ID},
 	}
+}
+
+func (f brFixture) run(t *testing.T) *bossRushRun {
+	t.Helper()
+	run, err := loadBossRush(t.Context(), f.g.DB.Queries, f.player.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return run
 }
 
 // save writes the activity's fleets: id -> ships
@@ -209,12 +215,12 @@ func TestBossRushSimpleRoundPaysAtClaimOnce(t *testing.T) {
 	e := brExpeditions(t, 7001)
 	f.save(t, map[uint32][]uint32{70010: {f.surface[0]}, 70011: {f.sub}})
 	f.start(t, 7001, []uint32{70010}, []uint32{70011})
-	if run := bossRushRunOf(f.player.ID); run == nil || run.series != 7001 || run.multi || run.begun || run.done {
+	if run := f.run(t); run == nil || run.series != 7001 || run.multi || run.PendingID != 0 || run.done() {
 		t.Fatalf("round after cmd 1: %+v", run)
 	}
 	f.begin(t, e[0], f.surface[0])
 	f.finish(t, e[0], scoreS, f.surface[0], f.sub)
-	if run := bossRushRunOf(f.player.ID); !run.done || !run.won || len(run.results) != 1 {
+	if run := f.run(t); !run.done() || !run.won || len(run.Results) != 1 {
 		t.Fatalf("after 40003: %+v", run)
 	}
 	if f.pt(t) != 0 {
@@ -227,7 +233,7 @@ func TestBossRushSimpleRoundPaysAtClaimOnce(t *testing.T) {
 	if got := state(t, f.g, f.player.ID, 51404).Data1; got != 40 {
 		t.Fatalf("51404 counted %d PT, want 40", got)
 	}
-	if run := bossRushRunOf(f.player.ID); run != nil {
+	if run := f.run(t); run != nil {
 		t.Fatalf("the claimed round is still there: %+v", run)
 	}
 	if st := state(t, f.g, f.player.ID, brActivity); st.Data1 != 0 {
@@ -261,7 +267,7 @@ func TestBossRushLostRoundPaysNothing(t *testing.T) {
 	f.start(t, 7001, []uint32{70010}, nil)
 	f.begin(t, e[0], f.surface[0])
 	f.finish(t, e[0], scoreC, f.surface[0])
-	if run := bossRushRunOf(f.player.ID); !run.done || run.won {
+	if run := f.run(t); !run.done() || run.won {
 		t.Fatalf("after a lost battle: %+v", run)
 	}
 	f.claim(t) // the result page ends the round with cmd 2 all the same
@@ -271,7 +277,7 @@ func TestBossRushLostRoundPaysNothing(t *testing.T) {
 	if kept := readBossRushState(state(t, f.g, f.player.ID, brActivity)); len(kept.Pass) != 0 {
 		t.Fatalf("a lost round cleared %+v", kept)
 	}
-	if run := bossRushRunOf(f.player.ID); run != nil {
+	if run := f.run(t); run != nil {
 		t.Fatalf("the round is still there: %+v", run)
 	}
 }
@@ -281,22 +287,24 @@ func TestBossRushNormalSingleTeamNeedsThePreviousSeriesAndPlaysTwoBattles(t *tes
 	e := brExpeditions(t, 7002)
 	f.save(t, map[uint32][]uint32{70020: {f.surface[0]}, 70022: {f.sub}})
 	f.start(t, 7002, []uint32{70020}, []uint32{70022})
-	if run := bossRushRunOf(f.player.ID); run != nil {
+	if run := f.run(t); run != nil {
 		t.Fatalf("7002 started before 7001 was cleared: %+v", run)
 	}
 	f.clear(t, 7001)
 	f.start(t, 7002, []uint32{70020}, []uint32{70022})
-	run := bossRushRunOf(f.player.ID)
-	if run == nil || run.multi || len(run.expeditions) != 2 || !slices.Equal(run.surface[0], run.surface[1]) {
+	run := f.run(t)
+	if run == nil || run.multi || len(run.Expeditions) != 2 || !slices.Equal(run.Surface[0], run.Surface[1]) {
 		t.Fatalf("single-team round: %+v", run)
 	}
 	f.begin(t, e[1], f.surface[0]) // the second battle first
-	if run.begun {
+	run = f.run(t)
+	if run.PendingID != 0 {
 		t.Fatal("began the second battle first")
 	}
 	f.begin(t, e[0], f.surface[0])
 	f.finish(t, e[0], scoreS, f.surface[0])
-	if run.done || run.index != 1 || run.begun || len(run.results) != 1 {
+	run = f.run(t)
+	if run.done() || len(run.Results) != 1 || run.PendingID != 0 {
 		t.Fatalf("after the first battle: %+v", run)
 	}
 	f.claim(t) // not over
@@ -304,12 +312,14 @@ func TestBossRushNormalSingleTeamNeedsThePreviousSeriesAndPlaysTwoBattles(t *tes
 		t.Fatal("paid in the middle of a round")
 	}
 	f.begin(t, e[0], f.surface[0]) // the first again
-	if run.begun {
+	run = f.run(t)
+	if run.PendingID != 0 {
 		t.Fatal("fought the first battle twice")
 	}
 	f.begin(t, e[1], f.surface[0])
 	f.finish(t, e[1], scoreS, f.surface[0])
-	if !run.done || !run.won || len(run.results) != 2 {
+	run = f.run(t)
+	if !run.done() || !run.won || len(run.Results) != 2 {
 		t.Fatalf("after the second battle: %+v", run)
 	}
 	f.claim(t)
@@ -328,18 +338,20 @@ func TestBossRushNormalMultiTeamUsesOneFleetPerBattleAndPaysTheExtra(t *testing.
 	f.clear(t, 7001)
 	f.save(t, map[uint32][]uint32{70020: {f.surface[0]}, 70021: {f.surface[1]}, 70022: {f.sub}})
 	f.start(t, 7002, []uint32{70020, 70021}, []uint32{70022})
-	run := bossRushRunOf(f.player.ID)
-	if run == nil || !run.multi || !slices.Equal(run.surface[0], []uint32{f.surface[0]}) || !slices.Equal(run.surface[1], []uint32{f.surface[1]}) {
+	run := f.run(t)
+	if run == nil || !run.multi || !slices.Equal(run.Surface[0], []uint32{f.surface[0]}) || !slices.Equal(run.Surface[1], []uint32{f.surface[1]}) {
 		t.Fatalf("multi-team round: %+v", run)
 	}
 	f.begin(t, e[0], f.surface[1]) // the second team's ship in the first battle
-	if run.begun {
+	run = f.run(t)
+	if run.PendingID != 0 {
 		t.Fatal("a ship of another team began the battle")
 	}
 	f.begin(t, e[0], f.surface[0])
 	f.finish(t, e[0], scoreS, f.surface[0])
 	f.begin(t, e[1], f.surface[0]) // the first team again
-	if run.begun {
+	run = f.run(t)
+	if run.PendingID != 0 {
 		t.Fatal("the first team fought the second battle")
 	}
 	f.begin(t, e[1], f.surface[1])
@@ -368,8 +380,8 @@ func TestBossRushALostBattleMidRoundEndsItWithNothing(t *testing.T) {
 	f.finish(t, e[0], scoreS, f.surface[0])
 	f.begin(t, e[1], f.surface[0])
 	f.finish(t, e[1], scoreC, f.surface[0])
-	run := bossRushRunOf(f.player.ID)
-	if !run.done || run.won || len(run.results) != 2 {
+	run := f.run(t)
+	if !run.done() || run.won || len(run.Results) != 2 {
 		t.Fatalf("after losing the second battle: %+v", run)
 	}
 	f.claim(t)
@@ -405,8 +417,8 @@ func TestBossRushHardSeriesOilIsHeldToTheLimit(t *testing.T) {
 	for i, expedition := range e {
 		f.begin(t, expedition, f.surface[0])
 		f.finish(t, expedition, scoreS, f.surface[0])
-		if run := bossRushRunOf(f.player.ID); run.done != (i == len(e)-1) {
-			t.Fatalf("battle %d: done=%v", i+1, run.done)
+		if run := f.run(t); run.done() != (i == len(e)-1) {
+			t.Fatalf("battle %d: done=%v", i+1, run.done())
 		}
 	}
 	f.claim(t)
@@ -425,20 +437,20 @@ func TestBossRushSPOnceADayMultiTeamOnly(t *testing.T) {
 	ships := map[uint32][]uint32{70040: {f.surface[0]}, 70041: {f.surface[1]}, 70042: {f.surface[2]}, 70043: {f.surface[0]}, 70044: {f.sub}}
 	f.save(t, ships)
 	f.start(t, 7004, []uint32{70040}, nil) // S.P is multi-team only
-	if run := bossRushRunOf(f.player.ID); run != nil {
+	if run := f.run(t); run != nil {
 		t.Fatalf("single-team S.P started: %+v", run)
 	}
 	fleets := []uint32{70040, 70041, 70042, 70043}
 	play := func() {
 		t.Helper()
 		f.start(t, 7004, fleets, []uint32{70044})
-		run := bossRushRunOf(f.player.ID)
+		run := f.run(t)
 		if run == nil {
 			return
 		}
 		for i, expedition := range e {
-			f.begin(t, expedition, run.surface[i]...)
-			f.finish(t, expedition, scoreS, run.surface[i]...)
+			f.begin(t, expedition, run.Surface[i]...)
+			f.finish(t, expedition, scoreS, run.Surface[i]...)
 		}
 		f.claim(t)
 	}
@@ -490,7 +502,7 @@ func TestBossRushRefusals(t *testing.T) {
 		"7002 before 7001":                   func() { f.start(t, 7002, []uint32{70020}, nil) },
 	} {
 		call()
-		if run := bossRushRunOf(f.player.ID); run != nil {
+		if run := f.run(t); run != nil {
 			t.Fatalf("%s started a round: %+v", name, run)
 		}
 	}
@@ -501,7 +513,7 @@ func TestBossRushRefusals(t *testing.T) {
 		"an empty team":             {70020, 70023},
 	} {
 		f.start(t, 7002, list, nil)
-		if run := bossRushRunOf(f.player.ID); run != nil {
+		if run := f.run(t); run != nil {
 			t.Fatalf("%s started a round: %+v", name, run)
 		}
 	}
@@ -510,13 +522,13 @@ func TestBossRushRefusals(t *testing.T) {
 	f.begin(t, e1[0], f.surface[0])
 	f.finish(t, e1[0], scoreS, f.surface[0])
 	f.claim(t)
-	if run := bossRushRunOf(f.player.ID); run != nil {
+	if run := f.run(t); run != nil {
 		t.Fatalf("a round appeared: %+v", run)
 	}
 
 	f.start(t, 7001, []uint32{70010}, nil)
-	run := bossRushRunOf(f.player.ID)
-	if run == nil || len(run.submarine) != 0 {
+	run := f.run(t)
+	if run == nil || len(run.Submarine) != 0 {
 		t.Fatalf("round without a submarine fleet: %+v", run)
 	}
 	f.claim(t)                                    // not fought yet
@@ -525,7 +537,8 @@ func TestBossRushRefusals(t *testing.T) {
 	f.begin(t, e1[0], f.sub)                      // a ship outside the surface fleet
 	f.begin(t, e1[0])                             // no ship
 	f.begin(t, e1[0], f.surface[0], f.surface[0]) // twice the same ship
-	if run.begun || run.done {
+	run = f.run(t)
+	if run.PendingID != 0 || run.done() {
 		t.Fatalf("a refused request moved the round: %+v", run)
 	}
 	f.begin(t, e1[0], f.surface[0])
@@ -533,7 +546,8 @@ func TestBossRushRefusals(t *testing.T) {
 	f.claim(t)                      // not finished
 	f.finish(t, e1[0], scoreS, 999999)
 	f.finish(t, e2[0], scoreS, f.surface[0])
-	if run.done {
+	run = f.run(t)
+	if run.done() {
 		t.Fatalf("a refused 40003 finished the battle: %+v", run)
 	}
 	if f.pt(t) != 0 {
@@ -549,14 +563,12 @@ func TestBossRushRefusals(t *testing.T) {
 
 func TestBossRushIsRefusedWhileTheActivityIsClosed(t *testing.T) {
 	g, p, _, _, _ := submarineFixture(t)
-	setBossRushRun(p.ID, nil)
-	t.Cleanup(func() { setBossRushRun(p.ID, nil) })
 	client := &connection.Client{CommanderID: p.ID}
 	req := &protobuf.CS_11202{ActivityId: proto.Uint32(brActivity), Cmd: proto.Uint32(1), Arg1: proto.Uint32(7001), ArgList: []uint32{70010}}
 	if err := g.handleActivityOperation(client, req); err != nil {
 		t.Fatal(err)
 	}
-	if run := bossRushRunOf(p.ID); run != nil {
+	if run := (brFixture{g: g, player: p}).run(t); run != nil {
 		t.Fatalf("a closed activity started a round: %+v", run)
 	}
 }
@@ -570,7 +582,7 @@ func TestBossRushEXWithoutARoundIsRefused(t *testing.T) {
 	if err := f.g.handleFinishStage(f.client, &protobuf.CS_40003{System: proto.Uint32(systemBossRushEX), Data: proto.Uint32(1), Score: proto.Uint32(scoreS)}); err != nil {
 		t.Fatal(err)
 	}
-	if run := bossRushRunOf(f.player.ID); run != nil {
+	if run := f.run(t); run != nil {
 		t.Fatalf("EX made a round: %+v", run)
 	}
 }
@@ -613,21 +625,22 @@ func TestBossRushEXRoundIsFreeCountsTheWinsAndPaysNothing(t *testing.T) {
 	}
 	f.save(t, ships)
 	f.start(t, 7005, fleets, []uint32{70055}) // 7004 not cleared
-	if run := bossRushRunOf(f.player.ID); run != nil {
+	if run := f.run(t); run != nil {
 		t.Fatalf("E.X started before 7004 was cleared: %+v", run)
 	}
 	f.clear(t, 7001, 7002, 7003, 7004)
 	f.start(t, 7005, []uint32{70050}, nil) // single team
-	if run := bossRushRunOf(f.player.ID); run != nil {
+	if run := f.run(t); run != nil {
 		t.Fatalf("single-team E.X started: %+v", run)
 	}
 	f.start(t, 7005, fleets, []uint32{70055})
-	run := bossRushRunOf(f.player.ID)
+	run := f.run(t)
 	if run == nil || !run.ex || !run.multi || run.system() != systemBossRushEX {
 		t.Fatalf("E.X round: %+v", run)
 	}
-	f.exBegin(t, systemBossRush, e[0], run.surface[0]...) // system 12 for an E.X battle
-	if run.begun {
+	f.exBegin(t, systemBossRush, e[0], run.Surface[0]...) // system 12 for an E.X battle
+	run = f.run(t)
+	if run.PendingID != 0 {
 		t.Fatal("an E.X battle began as system 12")
 	}
 	ctx := context.Background()
@@ -642,19 +655,22 @@ func TestBossRushEXRoundIsFreeCountsTheWinsAndPaysNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i, expedition := range e {
-		f.exBegin(t, systemBossRushEX, expedition, run.surface[i]...)
-		if !run.begun {
+		f.exBegin(t, systemBossRushEX, expedition, run.Surface[i]...)
+		run = f.run(t)
+		if run.PendingID == 0 {
 			t.Fatalf("battle %d did not begin", i+1)
 		}
-		f.exFinish(t, systemBossRush, expedition, scoreS, run.surface[i]...) // system 12 for an E.X battle
-		if !run.begun || len(run.results) != i {
+		f.exFinish(t, systemBossRush, expedition, scoreS, run.Surface[i]...) // system 12 for an E.X battle
+		run = f.run(t)
+		if run.PendingID == 0 || len(run.Results) != i {
 			t.Fatalf("battle %d finished as system 12", i+1)
 		}
-		f.exFinish(t, systemBossRushEX, expedition, scoreS, append(slices.Clone(run.surface[i]), f.sub)...)
-		if len(run.results) != i+1 || run.done != (i == len(e)-1) {
-			t.Fatalf("battle %d: results %d done %v", i+1, len(run.results), run.done)
+		f.exFinish(t, systemBossRushEX, expedition, scoreS, append(slices.Clone(run.Surface[i]), f.sub)...)
+		run = f.run(t)
+		if len(run.Results) != i+1 || run.done() != (i == len(e)-1) {
+			t.Fatalf("battle %d: results %d done %v", i+1, len(run.Results), run.done())
 		}
-		reply := run.results[i]
+		reply := run.Results[i]
 		if reply.GetPlayerExp() != 0 || len(reply.GetShipExpList()) != 2 {
 			t.Fatalf("battle %d reply: player exp %d, ships %v", i+1, reply.GetPlayerExp(), reply.GetShipExpList())
 		}
@@ -702,16 +718,17 @@ func TestBossRushEXRoundIsFreeCountsTheWinsAndPaysNothing(t *testing.T) {
 	if kept := readBossRushState(state(t, f.g, f.player.ID, brActivity)); !slices.Equal(kept.Multi, []uint32{7005}) {
 		t.Fatalf("cleared %+v, want 7005 multi", kept)
 	}
-	if run := bossRushRunOf(f.player.ID); run != nil {
+	if run := f.run(t); run != nil {
 		t.Fatalf("the claimed round is still there: %+v", run)
 	}
 
 	// a lost E.X battle ends the round; it counts for no task
 	f.start(t, 7005, fleets, nil)
-	run = bossRushRunOf(f.player.ID)
-	f.exBegin(t, systemBossRushEX, e[0], run.surface[0]...)
-	f.exFinish(t, systemBossRushEX, e[0], scoreC, run.surface[0]...)
-	if !run.done || run.won {
+	run = f.run(t)
+	f.exBegin(t, systemBossRushEX, e[0], run.Surface[0]...)
+	f.exFinish(t, systemBossRushEX, e[0], scoreC, run.Surface[0]...)
+	run = f.run(t)
+	if !run.done() || run.won {
 		t.Fatalf("after a lost E.X battle: %+v", run)
 	}
 	f.claim(t)

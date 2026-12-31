@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"math"
+	"time"
 
 	"google.golang.org/protobuf/proto"
 
@@ -39,12 +41,40 @@ type combatUIConfig struct {
 	IsUnlock uint32 `json:"is_unlock"`
 }
 
+type frameConfig struct {
+	TimeLimitType uint32 `json:"time_limit_type"`
+	TimeSecond    uint32 `json:"time_second"`
+}
+
 var (
-	iconFrames map[uint32]struct{}       // item_data_frame
-	chatFrames map[uint32]struct{}       // item_data_chat
+	iconFrames map[uint32]frameConfig    // item_data_frame
+	chatFrames map[uint32]frameConfig    // item_data_chat
 	combatUIs  map[uint32]combatUIConfig // item_data_battleui
-	covers     map[uint32]struct{}       // livingarea_cover
+	covers     map[uint32]frameConfig    // livingarea_cover
 )
+
+func attireTable(kind uint32) map[uint32]frameConfig {
+	switch kind {
+	case dropTypeIconFrame:
+		return iconFrames
+	case dropTypeChatFrame:
+		return chatFrames
+	case dropTypeCover:
+		return covers
+	}
+	return nil
+}
+
+func frameLifetime(kind, id uint32) uint32 {
+	if kind != dropTypeIconFrame && kind != dropTypeChatFrame {
+		return 0
+	}
+	config := attireTable(kind)[id]
+	if config.TimeLimitType == 1 {
+		return config.TimeSecond
+	}
+	return 0
+}
 
 func loadAttireData() error {
 	return gamedata.LoadAll(
@@ -57,26 +87,35 @@ func loadAttireData() error {
 
 // ownedAttire is what SC_11003 lists of the commander's cosmetics:
 // icon_frame_list and chat_frame_list (AttireProxy: time is a timed frame's
-// end, AttireFrame.updateData, 0 for one owned for good, as every stored
-// frame is), battle_ui_list (combat UIs got, the free ones aren't listed)
+// end, AttireFrame.updateData), battle_ui_list (only unlocked combat UIs)
 // and cover.covers (the wallpapers unlocked, LivingAreaCoverProxy).
 type ownedAttire struct {
 	icons, chats      []*protobuf.IDTIMEINFO
 	combatUIs, covers []uint32
 }
 
+func activeAttireFrames(ctx context.Context, queries *db.Queries, commanderID uint32) ([]db.ListActiveAttireFramesRow, error) {
+	return queries.ListActiveAttireFrames(ctx, db.ListActiveAttireFramesParams{CommanderID: commanderID, Now: time.Now().Unix()})
+}
+
 func attireFrames(ctx context.Context, queries *db.Queries, commanderID uint32) (ownedAttire, error) {
 	var owned ownedAttire
-	frames, err := queries.ListAttireFrames(ctx, commanderID)
+	frames, err := activeAttireFrames(ctx, queries, commanderID)
 	if err != nil {
 		return owned, err
 	}
 	for _, frame := range frames {
+		end := frame.ExpiresAt
+		if end == 0 && frameLifetime(frame.DropType, frame.FrameID) > 0 {
+			// A legacy permanent grant has no expiry. AttireFrame.isExpired
+			// considers zero already expired for a timed template.
+			end = math.MaxUint32
+		}
 		switch frame.DropType {
 		case dropTypeIconFrame:
-			owned.icons = append(owned.icons, &protobuf.IDTIMEINFO{Id: proto.Uint32(frame.FrameID), Time: proto.Uint32(0)})
+			owned.icons = append(owned.icons, &protobuf.IDTIMEINFO{Id: proto.Uint32(frame.FrameID), Time: proto.Uint32(end)})
 		case dropTypeChatFrame:
-			owned.chats = append(owned.chats, &protobuf.IDTIMEINFO{Id: proto.Uint32(frame.FrameID), Time: proto.Uint32(0)})
+			owned.chats = append(owned.chats, &protobuf.IDTIMEINFO{Id: proto.Uint32(frame.FrameID), Time: proto.Uint32(end)})
 		case dropTypeCombatUI:
 			owned.combatUIs = append(owned.combatUIs, frame.FrameID)
 		case dropTypeCover:
@@ -86,21 +125,76 @@ func attireFrames(ctx context.Context, queries *db.Queries, commanderID uint32) 
 	return owned, nil
 }
 
-// addAttireFrame stores a frame, wallpaper or combat UI drop for good; the
-// client adds it itself (AttireProxy.addAttireFrame,
-// LivingAreaCoverProxy.UpdateCover).
+// AttireProxy adds one period per drop entry. An active frame renews
+// from its end. An expired one starts over without restoring its old slot.
 func (tx *Tx) addAttireFrame(kind, id uint32) error {
-	return tx.AddAttireFrame(tx.ctx, db.AddAttireFrameParams{CommanderID: tx.commanderID, DropType: kind, FrameID: id})
+	grant := db.AddAttireFrameParams{CommanderID: tx.commanderID, DropType: kind, FrameID: id}
+	life := frameLifetime(kind, id)
+	if life == 0 {
+		return tx.AddAttireFrame(tx.ctx, grant)
+	}
+	now := time.Now().Unix()
+	end, err := tx.GetAttireFrameEnd(tx.ctx, db.GetAttireFrameEndParams(grant))
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		if err := tx.AddAttireFrame(tx.ctx, grant); err != nil {
+			return err
+		}
+	case err != nil:
+		return err
+	case end == 0:
+		return nil // Permanent ownership predates timed grants.
+	case int64(end) <= now:
+		look, err := storedAppearance(tx.ctx, tx.Queries, tx.commanderID)
+		if err != nil {
+			return err
+		}
+		if kind == dropTypeIconFrame && look.IconFrame == id || kind == dropTypeChatFrame && look.ChatFrame == id {
+			if err := tx.wearAttire(kind, defaultAppearance); err != nil {
+				return err
+			}
+		}
+	}
+	next := max(now, int64(end)) + int64(life)
+	if next > math.MaxUint32 {
+		return errRefused
+	}
+	return tx.SetAttireFrameEnd(tx.ctx, db.SetAttireFrameEndParams{
+		CommanderID: tx.commanderID, DropType: kind, FrameID: id, ExpiresAt: uint32(next),
+	})
 }
 
-// appearance is the commander's commander_appearance row, the defaults when
-// it has none.
-func appearance(ctx context.Context, queries *db.Queries, commanderID uint32) (db.CommanderAppearance, error) {
+// Read the stored selection when revoking a frame, including one that expired.
+func storedAppearance(ctx context.Context, queries *db.Queries, commanderID uint32) (db.CommanderAppearance, error) {
 	row, err := queries.GetAppearance(ctx, commanderID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return db.CommanderAppearance{CommanderID: commanderID}, nil
 	}
 	return row, err
+}
+
+// Login, other players and the back-office all see the effective selection.
+func appearance(ctx context.Context, queries *db.Queries, commanderID uint32) (db.CommanderAppearance, error) {
+	row, err := storedAppearance(ctx, queries, commanderID)
+	if err != nil {
+		return row, err
+	}
+	for _, slot := range []struct {
+		kind uint32
+		id   *uint32
+	}{{dropTypeIconFrame, &row.IconFrame}, {dropTypeChatFrame, &row.ChatFrame}} {
+		if frameLifetime(slot.kind, *slot.id) == 0 {
+			continue
+		}
+		owned, err := ownsAttire(ctx, queries, commanderID, slot.kind, *slot.id)
+		if err != nil {
+			return row, err
+		}
+		if !owned {
+			*slot.id = defaultAppearance
+		}
+	}
+	return row, nil
 }
 
 // ownsAttire tells whether the commander may use the cosmetic id of drop
@@ -113,7 +207,27 @@ func ownsAttire(ctx context.Context, queries *db.Queries, commanderID, kind, id 
 	if kind == dropTypeCombatUI && combatUIs[id].IsUnlock == 0 {
 		return true, nil
 	}
-	return queries.HasAttireFrame(ctx, db.HasAttireFrameParams{CommanderID: commanderID, DropType: kind, FrameID: id})
+	end, err := queries.GetAttireFrameEnd(ctx, db.GetAttireFrameEndParams{CommanderID: commanderID, DropType: kind, FrameID: id})
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return end == 0 || int64(end) > time.Now().Unix(), nil
+}
+
+// wearAttire sets the selected cosmetic after the caller checks ownership.
+func (tx *Tx) wearAttire(kind, id uint32) error {
+	switch kind {
+	case dropTypeCombatUI:
+		return tx.SetBattleUI(tx.ctx, db.SetBattleUIParams{CommanderID: tx.commanderID, BattleUi: id})
+	case dropTypeIconFrame:
+		return tx.SetIconFrame(tx.ctx, db.SetIconFrameParams{CommanderID: tx.commanderID, IconFrame: id})
+	case dropTypeChatFrame:
+		return tx.SetChatFrame(tx.ctx, db.SetChatFrameParams{CommanderID: tx.commanderID, ChatFrame: id})
+	}
+	return tx.SetCover(tx.ctx, db.SetCoverParams{CommanderID: tx.commanderID, Cover: id})
 }
 
 // handleAttireApply answers AttireApplyCommand (Attire screen, Apply): the
@@ -141,23 +255,18 @@ func (game *Game) handleAttireApply(client *connection.Client, req *protobuf.CS_
 	if !known {
 		return client.Send(&protobuf.SC_11006{Result: result(errRefused)})
 	}
-	owned, err := ownsAttire(ctx, game.DB.Queries, client.CommanderID, kind, id)
-	if err != nil {
+	err := game.DB.InTx(ctx, func(q *db.Queries) error {
+		owned, err := ownsAttire(ctx, q, client.CommanderID, kind, id)
+		if err != nil {
+			return err
+		}
+		if !owned {
+			return errRefused
+		}
+		return newTx(ctx, q, client.CommanderID).wearAttire(kind, id)
+	})
+	if err != nil && !refused(err) {
 		return err
 	}
-	if !owned {
-		return client.Send(&protobuf.SC_11006{Result: result(errRefused)})
-	}
-	switch kind {
-	case dropTypeIconFrame:
-		err = game.DB.SetIconFrame(ctx, db.SetIconFrameParams{CommanderID: client.CommanderID, IconFrame: id})
-	case dropTypeChatFrame:
-		err = game.DB.SetChatFrame(ctx, db.SetChatFrameParams{CommanderID: client.CommanderID, ChatFrame: id})
-	default:
-		err = game.DB.SetBattleUI(ctx, db.SetBattleUIParams{CommanderID: client.CommanderID, BattleUi: id})
-	}
-	if err != nil {
-		return err
-	}
-	return client.Send(&protobuf.SC_11006{Result: result(nil)})
+	return client.Send(&protobuf.SC_11006{Result: result(err)})
 }

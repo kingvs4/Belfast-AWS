@@ -237,7 +237,7 @@ func navalAcademy(ctx context.Context, queries *db.Queries, commander db.Command
 // handleStartLesson starts a lesson (StartLearnTacticsCommand, CS_22201):
 // ship_id studies its skill skill_pos (a skill id, Student:getSkillId) in
 // room_id with the book item_id. On result 0 the client makes a Student of
-// class_info, its time the book's usage_arg[1], and takes the book from its
+// class_info, including the saved finish time, and takes the book from its
 // bag itself; it tells lesson_endToLearn "Class failed: " otherwise.
 func (game *Game) handleStartLesson(client *connection.Client, req *protobuf.CS_22201) error {
 	ctx := context.Background()
@@ -249,6 +249,17 @@ func (game *Game) handleStartLesson(client *connection.Client, req *protobuf.CS_
 		}
 		book, ok := lessonBooks[req.GetItemId()]
 		if !ok || req.GetRoomId() < 1 || req.GetRoomId() > commander.SkillClassNum {
+			return errRefused
+		}
+		// NewNavalTacticsMediator sends META ships to Tactical Research.
+		// Only new lessons check eligibility so a saved class can still finish.
+		ship, err := tx.GetShip(ctx, db.GetShipParams{CommanderID: tx.commanderID, ID: req.GetShipId()})
+		if errors.Is(err, sql.ErrNoRows) {
+			return errRefused
+		} else if err != nil {
+			return err
+		}
+		if _, meta := metaBreakouts[ship.TemplateID]; meta {
 			return errRefused
 		}
 		// one lesson per room, one room per ship
@@ -274,15 +285,25 @@ func (game *Game) handleStartLesson(client *connection.Client, req *protobuf.CS_
 		if err := tx.SpendItem(req.GetItemId(), 1); err != nil {
 			return err
 		}
-		now := time.Now().Unix()
+		now := time.Now()
+		grants, err := winterGameHistory(ctx, tx.Queries, tx.commanderID, winterWishGame, now)
+		if err != nil {
+			return err
+		}
+		// Only the new lesson gets the 300 basis point reduction. Its stored
+		// duration also governs partial EXP after the benefit expires.
+		duration := int64(book.time)
+		if activeWinterGrant(grants, now.Unix()).id == 143 {
+			duration -= duration * 300 / 10000
+		}
 		class = db.CommanderSkillClass{
 			CommanderID: client.CommanderID,
 			RoomID:      req.GetRoomId(),
 			ShipID:      req.GetShipId(),
 			SkillID:     skill.SkillID,
 			ItemID:      req.GetItemId(),
-			StartTime:   now,
-			FinishTime:  now + int64(book.time),
+			StartTime:   now.Unix(),
+			FinishTime:  now.Unix() + duration,
 			Exp:         lessonExp(book, skill.SkillID),
 		}
 		if err := tx.AddSkillClass(ctx, db.AddSkillClassParams(class)); err != nil {

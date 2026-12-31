@@ -22,10 +22,11 @@ type Tx struct {
 	ctx         context.Context
 	commanderID uint32
 
-	events   []TaskEvent
-	after    []func() error
-	pushes   []proto.Message      // SC_17002 archive updates... in the order they happened
-	newShips []*protobuf.SHIPINFO // ships obtained outside of a reply, pushed in SC_12042
+	events     []TaskEvent
+	metaEvents []TaskEvent // research-only win, kill and port events
+	after      []func() error
+	pushes     []proto.Message      // SC_17002 archive updates... in the order they happened
+	newShips   []*protobuf.SHIPINFO // ships obtained outside of a reply, pushed in SC_12042
 
 	// newShipsAfterReply sends the SC_12042 after the reply instead of
 	// before it (the battle result, as captured).
@@ -86,6 +87,9 @@ func (game *Game) commit(ctx context.Context, commanderID uint32, fn func(tx *Tx
 			return err
 		}
 		if progress, err = game.applyTaskEvents(ctx, queries, commanderID, tx.events); err != nil {
+			return err
+		}
+		if err := tx.recordMetaResearch(); err != nil {
 			return err
 		}
 		if beforeEvents != nil {

@@ -78,6 +78,7 @@ type SC_11003 struct {
 	LoadingPicOpenFlag        *uint32                `protobuf:"varint,53,req,name=loading_pic_open_flag,json=loadingPicOpenFlag" json:"loading_pic_open_flag,omitempty"`
 	LoadingPicIdList_1        []uint32               `protobuf:"varint,54,rep,name=loading_pic_id_list_1,json=loadingPicIdList1" json:"loading_pic_id_list_1,omitempty"`
 	LoadingPicIdList_2        []uint32               `protobuf:"varint,55,rep,name=loading_pic_id_list_2,json=loadingPicIdList2" json:"loading_pic_id_list_2,omitempty"`
+	Illus                     []*SKIN_ILLUS          `protobuf:"bytes,56,rep,name=illus" json:"illus,omitempty"`
 	unknownFields             protoimpl.UnknownFields
 	sizeCache                 protoimpl.SizeCache
 }
@@ -497,78 +498,16 @@ func (x *SC_11003) GetLoadingPicIdList_2() []uint32 {
 	return nil
 }
 
+func (x *SC_11003) GetIllus() []*SKIN_ILLUS {
+	if x != nil {
+		return x.Illus
+	}
+	return nil
+}
+
 var File_SC_11003_proto protoreflect.FileDescriptor
 
-const file_SC_11003_proto_rawDesc = "" +
-	"\n" +
-	"\x0eSC_11003.proto\x12\abelfast\x1a\x16APPRECIATIONINFO.proto\x1a\x0eCARDINFO.proto\x1a\x0eCOOLDOWN.proto\x1a\x11DISPLAYINFO.proto\x1a\x10IDTIMEINFO.proto\x1a\fKVDATA.proto\x1a\x16LIVINGAREA_COVER.proto\x1a\x15REFUND_SHOPINFO.proto\x1a\x0eRESOURCE.proto\x1a\x16SHIP_TAKING_DATA.proto\"\xa7\x11\n" +
-	"\bSC_11003\x12\x0e\n" +
-	"\x02id\x18\x01 \x02(\rR\x02id\x12\x12\n" +
-	"\x04name\x18\x02 \x02(\tR\x04name\x12\x14\n" +
-	"\x05level\x18\x03 \x02(\rR\x05level\x12\x10\n" +
-	"\x03exp\x18\x04 \x02(\rR\x03exp\x126\n" +
-	"\rresource_list\x18\x05 \x03(\v2\x11.belfast.RESOURCER\fresourceList\x12!\n" +
-	"\fattack_count\x18\x06 \x02(\rR\vattackCount\x12\x1b\n" +
-	"\twin_count\x18\a \x02(\rR\bwinCount\x12\x10\n" +
-	"\x03adv\x18\b \x02(\tR\x03adv\x12-\n" +
-	"\tcharacter\x18\t \x03(\v2\x0f.belfast.KVDATAR\tcharacter\x12 \n" +
-	"\fship_bag_max\x18\n" +
-	" \x02(\rR\n" +
-	"shipBagMax\x12\"\n" +
-	"\requip_bag_max\x18\v \x02(\rR\vequipBagMax\x12\x17\n" +
-	"\agm_flag\x18\f \x02(\rR\x06gmFlag\x12\x12\n" +
-	"\x04rank\x18\r \x02(\rR\x04rank\x12(\n" +
-	"\x10pvp_attack_count\x18\x0e \x02(\rR\x0epvpAttackCount\x12\"\n" +
-	"\rpvp_win_count\x18\x0f \x02(\rR\vpvpWinCount\x120\n" +
-	"\x14collect_attack_count\x18\x10 \x02(\rR\x12collectAttackCount\x12\x1f\n" +
-	"\vguide_index\x18\x11 \x02(\rR\n" +
-	"guideIndex\x12\"\n" +
-	"\rbuy_oil_count\x18\x12 \x02(\rR\vbuyOilCount\x12 \n" +
-	"\fchat_room_id\x18\x13 \x02(\rR\n" +
-	"chatRoomId\x12.\n" +
-	"\tcard_list\x18\x14 \x03(\v2\x11.belfast.CARDINFOR\bcardList\x12\x19\n" +
-	"\bmax_rank\x18\x15 \x02(\rR\amaxRank\x12#\n" +
-	"\rregister_time\x18\x16 \x02(\rR\fregisterTime\x12\x1d\n" +
-	"\n" +
-	"ship_count\x18\x17 \x02(\rR\tshipCount\x12\x1c\n" +
-	"\n" +
-	"acc_pay_lv\x18\x18 \x02(\rR\baccPayLv\x12\x1d\n" +
-	"\n" +
-	"story_list\x18\x19 \x03(\rR\tstoryList\x12&\n" +
-	"\x0fguild_wait_time\x18\x1a \x02(\rR\rguildWaitTime\x12)\n" +
-	"\x11chat_msg_ban_time\x18\x1b \x02(\rR\x0echatMsgBanTime\x12\x1b\n" +
-	"\tflag_list\x18\x1c \x03(\rR\bflagList\x12*\n" +
-	"\acd_list\x18\x1d \x03(\v2\x11.belfast.COOLDOWNR\x06cdList\x12*\n" +
-	"\x11commander_bag_max\x18\x1e \x02(\rR\x0fcommanderBagMax\x12\x19\n" +
-	"\bmedal_id\x18\x1f \x03(\rR\amedalId\x12;\n" +
-	"\x0ficon_frame_list\x18  \x03(\v2\x13.belfast.IDTIMEINFOR\riconFrameList\x12;\n" +
-	"\x0fchat_frame_list\x18! \x03(\v2\x13.belfast.IDTIMEINFOR\rchatFrameList\x12.\n" +
-	"\adisplay\x18\" \x01(\v2\x14.belfast.DISPLAYINFOR\adisplay\x12\x10\n" +
-	"\x03rmb\x18# \x02(\rR\x03rmb\x12=\n" +
-	"\fappreciation\x18$ \x02(\v2\x19.belfast.APPRECIATIONINFOR\fappreciation\x12@\n" +
-	"\x1dtheme_upload_not_allowed_time\x18% \x02(\rR\x19themeUploadNotAllowedTime\x12K\n" +
-	"\x15refund_shop_info_list\x18& \x03(\v2\x18.belfast.REFUND_SHOPINFOR\x12refundShopInfoList\x12*\n" +
-	"\x11cartoon_read_mark\x18' \x03(\rR\x0fcartoonReadMark\x120\n" +
-	"\x14cartoon_collect_mark\x18( \x03(\rR\x12cartoonCollectMark\x12(\n" +
-	"\x10random_ship_mode\x18) \x02(\rR\x0erandomShipMode\x129\n" +
-	"\x10random_ship_list\x18* \x03(\v2\x0f.belfast.KVDATAR\x0erandomShipList\x12\x1d\n" +
-	"\n" +
-	"marry_ship\x18+ \x02(\rR\tmarryShip\x12C\n" +
-	"\x10taking_ship_list\x18, \x03(\v2\x19.belfast.SHIP_TAKING_DATAR\x0etakingShipList\x12\x1e\n" +
-	"\n" +
-	"soundstory\x18- \x03(\rR\n" +
-	"soundstory\x12#\n" +
-	"\rchild_display\x18. \x02(\rR\fchildDisplay\x12/\n" +
-	"\x05cover\x18/ \x02(\v2\x19.belfast.LIVINGAREA_COVERR\x05cover\x12*\n" +
-	"\x11mail_storeroom_lv\x180 \x02(\rR\x0fmailStoreroomLv\x12$\n" +
-	"\x0ebattle_ui_list\x181 \x03(\rR\fbattleUiList\x12\x1b\n" +
-	"\tbattle_ui\x182 \x02(\rR\bbattleUi\x128\n" +
-	"\x0factivity_medals\x183 \x03(\v2\x0f.belfast.KVDATAR\x0eactivityMedals\x12&\n" +
-	"\x0fnew_guide_index\x184 \x02(\rR\rnewGuideIndex\x121\n" +
-	"\x15loading_pic_open_flag\x185 \x02(\rR\x12loadingPicOpenFlag\x120\n" +
-	"\x15loading_pic_id_list_1\x186 \x03(\rR\x11loadingPicIdList1\x120\n" +
-	"\x15loading_pic_id_list_2\x187 \x03(\rR\x11loadingPicIdList2B\fZ\n" +
-	"./protobuf"
+const file_SC_11003_proto_rawDesc = "\n\x0eSC_11003.proto\x12\abelfast\x1a\x16APPRECIATIONINFO.proto\x1a\x0eCARDINFO.proto\x1a\x0eCOOLDOWN.proto\x1a\x11DISPLAYINFO.proto\x1a\x10IDTIMEINFO.proto\x1a\fKVDATA.proto\x1a\x16LIVINGAREA_COVER.proto\x1a\x15REFUND_SHOPINFO.proto\x1a\x0eRESOURCE.proto\x1a\x16SHIP_TAKING_DATA.proto\x1a\x10SKIN_ILLUS.proto\"\xd2\x11\n\bSC_11003\x12\x0e\n\x02id\x18\x01 \x02(\rR\x02id\x12\x12\n\x04name\x18\x02 \x02(\tR\x04name\x12\x14\n\x05level\x18\x03 \x02(\rR\x05level\x12\x10\n\x03exp\x18\x04 \x02(\rR\x03exp\x126\n\rresource_list\x18\x05 \x03(\v2\x11.belfast.RESOURCER\fresourceList\x12!\n\fattack_count\x18\x06 \x02(\rR\vattackCount\x12\x1b\n\twin_count\x18\a \x02(\rR\bwinCount\x12\x10\n\x03adv\x18\b \x02(\tR\x03adv\x12-\n\tcharacter\x18\t \x03(\v2\x0f.belfast.KVDATAR\tcharacter\x12 \n\fship_bag_max\x18\n \x02(\rR\nshipBagMax\x12\"\n\requip_bag_max\x18\v \x02(\rR\vequipBagMax\x12\x17\n\agm_flag\x18\f \x02(\rR\x06gmFlag\x12\x12\n\x04rank\x18\r \x02(\rR\x04rank\x12(\n\x10pvp_attack_count\x18\x0e \x02(\rR\x0epvpAttackCount\x12\"\n\rpvp_win_count\x18\x0f \x02(\rR\vpvpWinCount\x120\n\x14collect_attack_count\x18\x10 \x02(\rR\x12collectAttackCount\x12\x1f\n\vguide_index\x18\x11 \x02(\rR\nguideIndex\x12\"\n\rbuy_oil_count\x18\x12 \x02(\rR\vbuyOilCount\x12 \n\fchat_room_id\x18\x13 \x02(\rR\nchatRoomId\x12.\n\tcard_list\x18\x14 \x03(\v2\x11.belfast.CARDINFOR\bcardList\x12\x19\n\bmax_rank\x18\x15 \x02(\rR\amaxRank\x12#\n\rregister_time\x18\x16 \x02(\rR\fregisterTime\x12\x1d\n\nship_count\x18\x17 \x02(\rR\tshipCount\x12\x1c\n\nacc_pay_lv\x18\x18 \x02(\rR\baccPayLv\x12\x1d\n\nstory_list\x18\x19 \x03(\rR\tstoryList\x12&\n\x0fguild_wait_time\x18\x1a \x02(\rR\rguildWaitTime\x12)\n\x11chat_msg_ban_time\x18\x1b \x02(\rR\x0echatMsgBanTime\x12\x1b\n\tflag_list\x18\x1c \x03(\rR\bflagList\x12*\n\acd_list\x18\x1d \x03(\v2\x11.belfast.COOLDOWNR\x06cdList\x12*\n\x11commander_bag_max\x18\x1e \x02(\rR\x0fcommanderBagMax\x12\x19\n\bmedal_id\x18\x1f \x03(\rR\amedalId\x12;\n\x0ficon_frame_list\x18  \x03(\v2\x13.belfast.IDTIMEINFOR\riconFrameList\x12;\n\x0fchat_frame_list\x18! \x03(\v2\x13.belfast.IDTIMEINFOR\rchatFrameList\x12.\n\adisplay\x18\" \x01(\v2\x14.belfast.DISPLAYINFOR\adisplay\x12\x10\n\x03rmb\x18# \x02(\rR\x03rmb\x12=\n\fappreciation\x18$ \x02(\v2\x19.belfast.APPRECIATIONINFOR\fappreciation\x12@\n\x1dtheme_upload_not_allowed_time\x18% \x02(\rR\x19themeUploadNotAllowedTime\x12K\n\x15refund_shop_info_list\x18& \x03(\v2\x18.belfast.REFUND_SHOPINFOR\x12refundShopInfoList\x12*\n\x11cartoon_read_mark\x18' \x03(\rR\x0fcartoonReadMark\x120\n\x14cartoon_collect_mark\x18( \x03(\rR\x12cartoonCollectMark\x12(\n\x10random_ship_mode\x18) \x02(\rR\x0erandomShipMode\x129\n\x10random_ship_list\x18* \x03(\v2\x0f.belfast.KVDATAR\x0erandomShipList\x12\x1d\n\nmarry_ship\x18+ \x02(\rR\tmarryShip\x12C\n\x10taking_ship_list\x18, \x03(\v2\x19.belfast.SHIP_TAKING_DATAR\x0etakingShipList\x12\x1e\n\nsoundstory\x18- \x03(\rR\nsoundstory\x12#\n\rchild_display\x18. \x02(\rR\fchildDisplay\x12/\n\x05cover\x18/ \x02(\v2\x19.belfast.LIVINGAREA_COVERR\x05cover\x12*\n\x11mail_storeroom_lv\x180 \x02(\rR\x0fmailStoreroomLv\x12$\n\x0ebattle_ui_list\x181 \x03(\rR\fbattleUiList\x12\x1b\n\tbattle_ui\x182 \x02(\rR\bbattleUi\x128\n\x0factivity_medals\x183 \x03(\v2\x0f.belfast.KVDATAR\x0eactivityMedals\x12&\n\x0fnew_guide_index\x184 \x02(\rR\rnewGuideIndex\x121\n\x15loading_pic_open_flag\x185 \x02(\rR\x12loadingPicOpenFlag\x120\n\x15loading_pic_id_list_1\x186 \x03(\rR\x11loadingPicIdList1\x120\n\x15loading_pic_id_list_2\x187 \x03(\rR\x11loadingPicIdList2\x12)\n\x05illus\x188 \x03(\v2\x13.belfast.SKIN_ILLUSR\x05illusB\fZ\n./protobuf"
 
 var (
 	file_SC_11003_proto_rawDescOnce sync.Once
@@ -595,6 +534,7 @@ var file_SC_11003_proto_goTypes = []any{
 	(*REFUND_SHOPINFO)(nil),  // 8: belfast.REFUND_SHOPINFO
 	(*SHIP_TAKING_DATA)(nil), // 9: belfast.SHIP_TAKING_DATA
 	(*LIVINGAREA_COVER)(nil), // 10: belfast.LIVINGAREA_COVER
+	(*SKIN_ILLUS)(nil),       // 11: belfast.SKIN_ILLUS
 }
 var file_SC_11003_proto_depIdxs = []int32{
 	1,  // 0: belfast.SC_11003.resource_list:type_name -> belfast.RESOURCE
@@ -610,11 +550,12 @@ var file_SC_11003_proto_depIdxs = []int32{
 	9,  // 10: belfast.SC_11003.taking_ship_list:type_name -> belfast.SHIP_TAKING_DATA
 	10, // 11: belfast.SC_11003.cover:type_name -> belfast.LIVINGAREA_COVER
 	2,  // 12: belfast.SC_11003.activity_medals:type_name -> belfast.KVDATA
-	13, // [13:13] is the sub-list for method output_type
-	13, // [13:13] is the sub-list for method input_type
-	13, // [13:13] is the sub-list for extension type_name
-	13, // [13:13] is the sub-list for extension extendee
-	0,  // [0:13] is the sub-list for field type_name
+	11, // 13: belfast.SC_11003.illus:type_name -> belfast.SKIN_ILLUS
+	14, // [14:14] is the sub-list for method output_type
+	14, // [14:14] is the sub-list for method input_type
+	14, // [14:14] is the sub-list for extension type_name
+	14, // [14:14] is the sub-list for extension extendee
+	0,  // [0:14] is the sub-list for field type_name
 }
 
 func init() { file_SC_11003_proto_init() }
@@ -632,6 +573,7 @@ func file_SC_11003_proto_init() {
 	file_REFUND_SHOPINFO_proto_init()
 	file_RESOURCE_proto_init()
 	file_SHIP_TAKING_DATA_proto_init()
+	file_SKIN_ILLUS_proto_init()
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

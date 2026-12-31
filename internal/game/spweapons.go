@@ -207,11 +207,32 @@ func notFound(err error) error {
 	return err
 }
 
+// EquipmentProxy.MAX_SPWEAPON_BAG includes the starting slots.
+const maxSpWeaponBag = 2000
+
+func spweaponCapacity(ctx context.Context, queries *db.Queries, commanderID uint32) (uint32, error) {
+	extra, err := queries.GetSpWeaponBagExtra(ctx, commanderID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return spweaponBagSize, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	if extra > maxSpWeaponBag-spweaponBagSize {
+		return 0, fmt.Errorf("invalid augment bag extension: %d", extra)
+	}
+	return spweaponBagSize + extra, nil
+}
+
 // spweaponFull is CountBagSpWeapons at the bag's size: no augment can go
 // back to it (GetSpWeaponCapacity <= GetSpWeaponCount).
 func (tx *Tx) spweaponFull() (bool, error) {
+	capacity, err := spweaponCapacity(tx.ctx, tx.Queries, tx.commanderID)
+	if err != nil {
+		return false, err
+	}
 	n, err := tx.CountBagSpWeapons(tx.ctx, tx.commanderID)
-	return n >= spweaponBagSize, err
+	return n >= int64(capacity), err
 }
 
 // feedSpWeapon spends what an upgrade or a craft is fed and returns its
@@ -457,6 +478,9 @@ func (game *Game) handleConfirmReforgeSpWeapon(client *connection.Client, req *p
 		row, err := tx.spweaponTarget(req.GetShipId(), req.GetSpweaponId())
 		if err != nil {
 			return err
+		}
+		if row.AttrTemp1 == 0 && row.AttrTemp2 == 0 {
+			return errRefused
 		}
 		if req.GetCmd() == spweaponConfirmExchange {
 			row.Attr1, row.Attr2 = row.AttrTemp1, row.AttrTemp2

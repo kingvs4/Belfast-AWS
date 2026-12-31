@@ -12,6 +12,7 @@ import (
 	"github.com/ggmolly/belfast/internal/connection"
 	"github.com/ggmolly/belfast/internal/protobuf"
 	"github.com/ggmolly/belfast/internal/protocol"
+	"github.com/ggmolly/belfast/internal/region"
 )
 
 // The transport jobs (IslandShipOrderSlot, IslandShipOrderOpCommand, the
@@ -80,7 +81,47 @@ func (state *islandState) newShipGoods() (cost, reward []*protobuf.PB_ISLAND_ITE
 	return cost, reward
 }
 
-// shipLoadTime is how long a job with these loads sails.
+// CN compatibility: no task or technology grants the first berth. Use its
+// configured level to grant eligibility on upgrade and on an owner's refresh.
+// The player still requests the slot and pays its unlock cost via 21408.
+func (state *islandState) withFirstBerth(drops []*protobuf.DROPINFO) []*protobuf.DROPINFO {
+	const abilityID = 22
+	ability := islandOrderAbilities[abilityID]
+	slot := islandOrderSlots[ability.Effect]
+	if region.Current() != "CN" || ability.Type != islandAbilityOrderSlot || ability.Effect != 301 ||
+		slot.Type != islandOrderListShip || slot.UnlockLevel == 0 || state.public().GetLevel() < slot.UnlockLevel ||
+		state.productionHasAbility(abilityID) {
+		return drops
+	}
+	for _, drop := range drops {
+		if drop.GetType() == dropTypeIslandAbility && drop.GetId() == abilityID {
+			return drops
+		}
+	}
+	return append(drops, dropInfo(dropTypeIslandAbility, abilityID, 1))
+}
+
+// CN compatibility: type 25 effects are percentage points off the bounded
+// sailing time. Count each research once, even on a legacy island that has
+// finished it but has not refreshed its missing abilities through 21200 yet.
+func (state *islandState) shipTimeReduction() uint32 {
+	if region.Current() != "CN" {
+		return 0
+	}
+	var percent uint32
+	for tech := uint32(610401); tech <= 610403; tech++ {
+		for _, award := range productionTechAwards[tech] {
+			ability := islandOrderAbilities[award[1]]
+			if award[0] == dropTypeIslandAbility && ability.Type == 25 &&
+				(state.productionHasAbility(award[1]) || state.techFinished(tech) > 0) {
+				percent += ability.Effect
+			}
+		}
+	}
+	return min(percent, 15) // Three CN tiers of five points each.
+}
+
+// shipLoadTime is the base duration before research.
 func shipLoadTime(cost []*protobuf.PB_ISLAND_ITEM) uint32 {
 	value := uint32(0)
 	for _, item := range cost {
@@ -90,7 +131,7 @@ func shipLoadTime(cost []*protobuf.PB_ISLAND_ITEM) uint32 {
 }
 
 // fillShipSlot gives a transport slot a new job to load, there at once.
-func fillShipSlot(slot *protobuf.PB_ISLAND_ORDER_SHIP_SLOT, cost, reward []*protobuf.PB_ISLAND_ITEM) {
+func (state *islandState) fillShipSlot(slot *protobuf.PB_ISLAND_ORDER_SHIP_SLOT, cost, reward []*protobuf.PB_ISLAND_ITEM) {
 	slot.State = proto.Uint32(islandShipSlotWaiting)
 	slot.GetTime = proto.Uint32(0)
 	slot.Cost = nil
@@ -98,7 +139,8 @@ func fillShipSlot(slot *protobuf.PB_ISLAND_ORDER_SHIP_SLOT, cost, reward []*prot
 		slot.Cost = append(slot.Cost, &protobuf.PB_ISLAND_ORDER_SHIP_LOAD{Id: proto.Uint32(item.GetId()), Num: proto.Uint32(item.GetNum()), State: proto.Uint32(0)})
 	}
 	slot.Reward = reward
-	slot.LoadTime = proto.Uint32(shipLoadTime(cost))
+	// Lock in the duration now. Loading and ticket use read the saved job.
+	slot.LoadTime = proto.Uint32(shipLoadTime(cost) * (100 - state.shipTimeReduction()) / 100)
 }
 
 // newAppoint is a new transport offer, shown at once.
@@ -193,7 +235,7 @@ func (game *Game) handleIslandShipOrderOp(client *connection.Client, req *protob
 			}
 			slot = &protobuf.PB_ISLAND_ORDER_SHIP_SLOT{Id: proto.Uint32(id), FinishNum: proto.Uint32(0), AutoTime: proto.Uint32(0)}
 			cost, reward := state.newShipGoods()
-			fillShipSlot(slot, cost, reward)
+			state.fillShipSlot(slot, cost, reward)
 			orders.ShipSlotList = append(orders.ShipSlotList, slot)
 			if len(orders.AppointList) == 0 {
 				if err := state.drawAppoints(now); err != nil {
@@ -215,7 +257,7 @@ func (game *Game) handleIslandShipOrderOp(client *connection.Client, req *protob
 			}
 			state.clearSpeedUp(id)
 			cost, reward := state.newShipGoods()
-			fillShipSlot(slot, cost, reward)
+			state.fillShipSlot(slot, cost, reward)
 			if err := tx.islandTaskEvent(islandTargetShipOrder, 1); err != nil {
 				return err
 			}
@@ -358,7 +400,7 @@ func (game *Game) handleIslandShipOrderExchange(client *connection.Client, req *
 		if slices.ContainsFunc(slot.Cost, func(load *protobuf.PB_ISLAND_ORDER_SHIP_LOAD) bool { return load.GetState() == islandShipLoaded }) {
 			countShipFinish(slot, now)
 		}
-		fillShipSlot(slot, appoint.GetCost(), appoint.GetReward())
+		state.fillShipSlot(slot, appoint.GetCost(), appoint.GetReward())
 		next, err := state.newAppoint(now)
 		if err != nil {
 			return err

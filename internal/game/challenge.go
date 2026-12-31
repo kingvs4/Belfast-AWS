@@ -583,9 +583,7 @@ func (game *Game) handleEditActivityFleet(client *connection.Client, req *protob
 	reply := func(err error) error {
 		return client.Send(&protobuf.SC_11205{ActivityId: proto.Uint32(req.GetActivityId()), Result: result(err)})
 	}
-	if _, ok := openActivity(req.GetActivityId(), time.Now()); !ok {
-		return reply(errRefused)
-	}
+	activity := req.GetActivityId()
 	var ids []uint32
 	for _, group := range req.GetGroupList() {
 		ids = append(ids, group.GetShipList()...)
@@ -598,7 +596,21 @@ func (game *Game) handleEditActivityFleet(client *connection.Client, req *protob
 		return reply(errRefused)
 	}
 	err = game.tx(ctx, client, func(tx *Tx) error {
-		key := db.ClearActivityFleetShipsParams{CommanderID: client.CommanderID, ActivityID: req.GetActivityId()}
+		// Boss Rush archives run on the commander's own schedule.
+		now := time.Now()
+		if config, open := openActivity(activity, now); !open {
+			if config.Type != activityTypeBossRush || permanentType(activity) != permanentTypeRemaster {
+				return errRefused
+			}
+			running, err := tx.rushActivityRunning(activity, now)
+			if err != nil {
+				return err
+			}
+			if !running {
+				return errRefused
+			}
+		}
+		key := db.ClearActivityFleetShipsParams{CommanderID: client.CommanderID, ActivityID: activity}
 		if err := tx.ClearActivityFleetShips(ctx, key); err != nil {
 			return err
 		}

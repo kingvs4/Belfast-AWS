@@ -39,8 +39,8 @@ func TestBlueprintCatchupRowsAreHealthy(t *testing.T) {
 			t.Errorf("activity %d: item %d limit %d ok=%v", id, item, limit, ok)
 		}
 	}
-	if count != 17 {
-		t.Fatalf("%d type 69 activities, want 17", count)
+	if count != 18 {
+		t.Fatalf("%d type 69 activities, want 18", count)
 	}
 }
 

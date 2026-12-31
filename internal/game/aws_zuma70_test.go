@@ -169,9 +169,11 @@ func TestZumaStoryRoundsPayTheWikiTableOnePerDay(t *testing.T) {
 	}{
 		{"海军咖喱 (9.15)", f.item(t, zumaItemCurry), 5},
 		{"石油 (9.16)", f.oil(t) - oil, 300},
-		{"科技箱T4 (9.17)", f.vitem(t, zumaItemUnknownTech), 1},
+		{"科技箱T4 (9.17)", mysteryInventory(t, f.g, f.player.ID, zumaItemUnknownTech), 1},
 		{"喵箱SSR型 (9.18)", f.item(t, zumaItemMeowSSR), 1},
-		{"未知改造图纸T3 (9.19)", f.vitem(t, zumaItemUnknownDesign), 1},
+		{"未知改造图纸T3 (9.19)", mysteryInventory(t, f.g, f.player.ID, zumaItemUnknownDesign), 1},
+		{"科技箱占位", f.vitem(t, zumaItemUnknownTech), 0},
+		{"图纸占位", f.vitem(t, zumaItemUnknownDesign), 0},
 		{"温泉青行灯 (9.20)", f.furniture(t, zumaFurnitureLantern), 1},
 		{"温泉手牌 (9.14 9.16 9.18 9.20)", f.vitem(t, zumaItemHotSpringCard), 4},
 		{"未知教材T3 (9.14 only)", f.vitem(t, zumaItemUnknownBook), 1},

@@ -16,6 +16,12 @@ const taskSubStoryRead = 1005
 // activityStoryCounts tells whether a task activity running at now has a
 // story task that names story id.
 func activityStoryCounts(id uint32, now time.Time) bool {
+	// The Omen page names its ordinary story task only in config_client.
+	if id == blackSunStory {
+		if config, open := openActivity(blackSunActivity, now); open && len(blackSunSchedule(config)) > 0 {
+			return true
+		}
+	}
 	for _, activity := range openTaskActivities(now) {
 		for _, task := range activity.tasks {
 			config, ok := taskConfigs[task.taskID]

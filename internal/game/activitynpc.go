@@ -77,11 +77,10 @@ func (game *Game) npcCollectionOperation(client *connection.Client, config activ
 			if state.Data1 != 0 {
 				return errRefused
 			}
-			ship, err := tx.AddShip(template)
+			ship, err := tx.addShip(template, config.ID)
 			if err != nil {
 				return err
 			}
-			ship.ActivityNpc = proto.Uint32(config.ID)
 			tx.newShips = append(tx.newShips, ship)
 			reply.AwardList = []*protobuf.DROPINFO{dropInfo(dropTypeShip, template, 1)}
 			state.Data1, state.Data2 = 1, ship.GetId()

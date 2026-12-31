@@ -20,11 +20,14 @@ import (
 // ChapterConst attachments (CHAPTERCELLINFO_P13.item_type)
 const (
 	attachNone   = 0
+	attachBox    = 2
 	attachElite  = 4
 	attachAmbush = 5
 	attachEnemy  = 6
 	attachBoss   = 8
 )
+
+const chapterBoxEnemy = 5 // ChapterConst.BoxEnemy
 
 // ChapterConst cell flags (CHAPTERCELLINFO_P13.item_flag)
 const (
@@ -38,6 +41,7 @@ const (
 	opRetreat    = 0
 	opMove       = 1
 	opAmbush     = 4
+	opRepair     = 6
 	opEnemyRound = 8
 	opSubState   = 9
 	opRequest    = 49
@@ -200,6 +204,32 @@ func (session *chapterSession) won() bool {
 		}
 	}
 	return false
+}
+
+// ChapterLevelData.UpdateProgressOnRetreat counts live escorts, enemy
+// boxes and roaming fleets. The boss is checked separately by won.
+func (session *chapterSession) allEnemiesDefeated() bool {
+	for _, cell := range session.info.CellList {
+		if cell.GetItemFlag() == cellFlagDisabled {
+			continue
+		}
+		switch cell.GetItemType() {
+		case attachEnemy, attachElite:
+			return false
+		case attachBox:
+			box, known := boxTemplates[cell.GetItemId()]
+			if !known || box.Type == chapterBoxEnemy {
+				return false
+			}
+		}
+	}
+	for _, fleet := range session.info.AiList {
+		if fleet.GetItemFlag() != cellFlagDisabled {
+			return false
+		}
+	}
+	// A retreat can arrive before the next CS_13106 spawns reinforcements.
+	return session.nextEnemyWave() < 0
 }
 
 // newChapter lays the chapter out (chapter_template.grids): the fleets on the
@@ -443,6 +473,9 @@ func (game *Game) handleTracking13101(client *connection.Client, req *protobuf.C
 		if current != nil {
 			return errRefused
 		}
+		if err := tx.checkChapterQuota(template, time.Now()); err != nil {
+			return err
+		}
 		if err := tx.DeleteCampaignBattleBeginning(ctx, client.CommanderID); err != nil {
 			return err
 		}
@@ -512,6 +545,23 @@ func (game *Game) handleChapterOp(client *connection.Client, req *protobuf.CS_13
 				}
 			}
 			reply = session.answerAmbush(req.GetGroupId(), req.GetActArg_1(), fleet)
+		case opRepair:
+			// LevelStageView offers the repair window below ChapterConst.HpGreen,
+			// including a sunk ship. LevelScene sends fleet id and ship id.
+			const hpGreen = 3000
+			ships := session.group(req.GetGroupId()).GetShipList()
+			index := slices.IndexFunc(ships, func(ship *protobuf.SHIPINCHAPTER_P13) bool {
+				return ship.GetId() == req.GetActArg_1()
+			})
+			if req.GetActArg_1() == 0 || index < 0 || ships[index].GetHpRant() >= hpGreen {
+				return errRefused
+			}
+			tx := newTx(ctx, queries, client.CommanderID)
+			if err := tx.useChapterRepair(time.Now()); err != nil {
+				return err
+			}
+			ships[index].HpRant = proto.Uint32(fullHP)
+			reply.ShipUpdate = []*protobuf.SHIPINCHAPTER_P13{ships[index]}
 		case opEnemyRound:
 			session.info.Round = proto.Uint32(session.info.GetRound() + 1)
 		case opSubState:
@@ -598,6 +648,9 @@ func (game *Game) retreat(ctx context.Context, client *connection.Client, groupI
 				}
 				reply.AutoBattleTimeUpdate = proto.Uint32(seconds)
 			}
+			if err := tx.recordChapterDay(session, time.Now()); err != nil {
+				return err
+			}
 			progress, err := chapterProgress(ctx, queries, client.CommanderID, session.template.id)
 			if err != nil {
 				return err
@@ -611,6 +664,10 @@ func (game *Game) retreat(ctx context.Context, client *connection.Client, groupI
 			progress.Progress = min(progress.Progress+session.template.progressBoss, 100)
 			progress.DefeatCount++
 			progress.TodayDefeatCount++
+			// SC_13001 carries the third star in take_box_count.
+			if progress.TakeBoxCount < session.template.fullClearTarget && session.allEnemiesDefeated() {
+				progress.TakeBoxCount++
+			}
 			if err := queries.SaveChapterProgress(ctx, db.SaveChapterProgressParams(progress)); err != nil {
 				return err
 			}
@@ -702,7 +759,7 @@ func (session *chapterSession) findPath(fromRow, fromColumn, toRow, toColumn uin
 // certain). The investigation term needs fleet stats the server doesn't
 // model, so it is left out; a sprung cell doesn't spring again this sortie.
 func (session *chapterSession) springAmbush(row, column uint32) *protobuf.CHAPTERCELLINFO_P13 {
-	if !session.template.isAmbush || len(session.template.ambushes) == 0 {
+	if session.info.GetLoopFlag() == 1 || !session.template.isAmbush || len(session.template.ambushes) == 0 {
 		return nil
 	}
 	cell := session.cell(row, column)
@@ -926,6 +983,49 @@ func (session *chapterSession) freeCells(kind uint32) []*protobuf.CHAPTERCELLINF
 	return free
 }
 
+// nextEnemyWave returns the next wave that can still fit on the map, or
+// -1 when a wave is active or no more can spawn. A fleet temporarily
+// standing on an empty spawn cell does not remove the scheduled enemy.
+func (session *chapterSession) nextEnemyWave() int {
+	spawned := uint32(0)
+	var enemySpace, eliteSpace bool
+	for _, grid := range session.template.grids {
+		if grid.kind != gridEnemy && grid.kind != gridElite {
+			continue
+		}
+		cell := session.cell(grid.row, grid.column)
+		if cell == nil {
+			continue
+		}
+		switch cell.GetItemType() {
+		case attachNone:
+			enemySpace = enemySpace || grid.kind == gridEnemy
+			eliteSpace = eliteSpace || grid.kind == gridElite
+		case attachEnemy:
+			if cell.GetItemFlag() != cellFlagDisabled {
+				return -1
+			}
+			spawned++
+		}
+	}
+	var total uint32
+	for wave, enemies := range session.template.enemyRefresh {
+		elites := 0
+		if wave < len(session.template.eliteRefresh) {
+			elites = session.template.eliteRefresh[wave]
+		}
+		total += uint32(max(enemies, 0)) + uint32(max(elites, 0))
+		if total <= spawned {
+			continue
+		}
+		if enemySpace && enemies > 0 || eliteSpace && elites > 0 && len(session.template.elites) > 0 {
+			return wave
+		}
+		break
+	}
+	return -1
+}
+
 // spawnWave puts the next wave of enemies on the map once none of the
 // previous ones is left standing. Wave n is enemy_refresh[n] enemies drawn
 // from expedition_id_weight_list on the enemy cells plus elite_refresh[n]
@@ -934,31 +1034,8 @@ func (session *chapterSession) freeCells(kind uint32) []*protobuf.CHAPTERCELLINF
 // enemy and elite grids against the running sum of these to tell which wave
 // the map is on. 1-1 has one wave, 1-2 two of one enemy each (boss_refresh 2).
 func (session *chapterSession) spawnWave() []*protobuf.CHAPTERCELLINFO_P13 {
-	spawned := uint32(0)
-	for _, grid := range session.template.grids {
-		if grid.kind != gridEnemy && grid.kind != gridElite {
-			continue
-		}
-		cell := session.cell(grid.row, grid.column)
-		if cell == nil || cell.GetItemType() != attachEnemy {
-			continue
-		}
-		if cell.GetItemFlag() != cellFlagDisabled {
-			return nil // the current wave isn't cleared yet
-		}
-		spawned++
-	}
-	wave, total := 0, uint32(0)
-	for ; wave < len(session.template.enemyRefresh); wave++ {
-		total += uint32(max(session.template.enemyRefresh[wave], 0))
-		if wave < len(session.template.eliteRefresh) {
-			total += uint32(max(session.template.eliteRefresh[wave], 0))
-		}
-		if total > spawned {
-			break
-		}
-	}
-	if wave >= len(session.template.enemyRefresh) {
+	wave := session.nextEnemyWave()
+	if wave < 0 {
 		return nil
 	}
 	var cells []*protobuf.CHAPTERCELLINFO_P13
@@ -1027,7 +1104,12 @@ func chapterList(ctx context.Context, queries *db.Queries, commanderID uint32, s
 		return nil, err
 	}
 	// War Archives tickets (remaster.go)
-	react, err := reactChapter(ctx, queries, commanderID, time.Now())
+	now := time.Now()
+	day, err := readChapterDay(ctx, queries, commanderID, now)
+	if err != nil {
+		return nil, err
+	}
+	react, err := reactChapter(ctx, queries, commanderID, now)
 	if err != nil {
 		return nil, err
 	}
@@ -1036,6 +1118,9 @@ func chapterList(ctx context.Context, queries *db.Queries, commanderID uint32, s
 		FleetList:    fleets,
 	}
 	for _, row := range rows {
+		if !day.current {
+			row.TodayDefeatCount = 0
+		}
 		msg.ChapterList = append(msg.ChapterList, &protobuf.CHAPTERINFO{
 			Id:               proto.Uint32(row.ChapterID),
 			Progress:         proto.Uint32(row.Progress),
@@ -1050,10 +1135,13 @@ func chapterList(ctx context.Context, queries *db.Queries, commanderID uint32, s
 	return msg, nil
 }
 
-// currentChapter is SC_13000: the sortie in progress, if any, so the client
-// goes back into it. Repairs aren't counted yet.
+// SC_13000 includes today's repairs even when there is no active sortie.
 func currentChapter(ctx context.Context, queries *db.Queries, commanderID uint32) (*protobuf.SC_13000, error) {
-	msg := &protobuf.SC_13000{}
+	day, err := readChapterDay(ctx, queries, commanderID, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	msg := &protobuf.SC_13000{DailyRepairCount: proto.Uint32(day.repairs)}
 	session, err := loadChapter(ctx, queries, commanderID)
 	if err != nil {
 		return nil, err

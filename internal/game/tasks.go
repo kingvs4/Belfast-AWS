@@ -145,6 +145,23 @@ type TaskEvent struct {
 	Strategies []uint32 // taskSubClueStage: the strategies the battle was fought with
 }
 
+// A saved ordinary task can outlive the activity that issued it.
+func scheduledTaskClosed(id uint32) bool {
+	if page := winterTaskPage(id); page != 0 {
+		_, open := openActivity(page, time.Now())
+		return !open
+	}
+	return blackSunTaskClosed(id)
+}
+
+func blackSunTaskClosed(id uint32) bool {
+	if !blackSunTask(id) {
+		return false
+	}
+	_, open := openActivity(blackSunActivity, time.Now())
+	return !open
+}
+
 // taskList is SC_20001, TaskProxy's tasks: the running ones, then the
 // research ships' claimed ones with their submit_time, which TaskProxy
 // keeps as finished (initTaskInfo's finishData): the Dev. Dock reads a
@@ -183,8 +200,15 @@ func taskList(ctx context.Context, queries *db.Queries, commanderID uint32) (*pr
 			kept[id] = true
 		}
 	}
+	storyVisible, storyPaid, err := ordinaryBlackSunStory(ctx, queries, commanderID, time.Now())
+	if err != nil {
+		return nil, err
+	}
 	tasks = slices.DeleteFunc(tasks, func(task db.ListTasksRow) bool {
-		return isNewServerTask(task.TaskID) && !activeCelebration[task.TaskID]
+		if task.TaskID == blackSunStoryTask {
+			return !storyVisible || storyPaid
+		}
+		return scheduledTaskClosed(task.TaskID) || (isNewServerTask(task.TaskID) && !activeCelebration[task.TaskID])
 	})
 	// random daily tasks (A2): not today's, or of an activity that is not running
 	listed := make([]uint32, len(tasks))
@@ -223,6 +247,16 @@ func taskList(ctx context.Context, queries *db.Queries, commanderID uint32) (*pr
 		return nil, err
 	}
 	for _, task := range claimed {
+		if task.TaskID == blackSunStoryTask {
+			if !storyVisible {
+				continue
+			}
+			storyPaid = false // keep the original submit time when both records exist
+		}
+		// TaskProxy needs earlier claims to unlock the following group.
+		if blackSunTask(task.TaskID) || winterTaskPage(task.TaskID) != 0 {
+			kept[task.TaskID] = !scheduledTaskClosed(task.TaskID)
+		}
 		if blueprintTask(task.TaskID) || kept[task.TaskID] {
 			msg.Info = append(msg.Info, &protobuf.TASKINFO{
 				Id:         proto.Uint32(task.TaskID),
@@ -231,6 +265,12 @@ func taskList(ctx context.Context, queries *db.Queries, commanderID uint32) (*pr
 				SubmitTime: proto.Uint32(task.SubmitTime),
 			})
 		}
+	}
+	if storyPaid {
+		// Task.setTaskFinish uses 1 for an activity finish with no timestamp.
+		msg.Info = append(msg.Info, &protobuf.TASKINFO{
+			Id: proto.Uint32(blackSunStoryTask), Progress: proto.Uint32(1), SubmitTime: proto.Uint32(1),
+		})
 	}
 	return msg, nil
 }
@@ -478,10 +518,30 @@ func acceptTasks(ctx context.Context, queries *db.Queries, commanderID uint32, i
 	added := &protobuf.SC_20003{}
 	for _, id := range ids {
 		config, ok := taskConfigs[id]
-		if !ok {
+		if !ok || scheduledTaskClosed(id) {
 			continue
 		}
 		progress := initialProgress(config, counters)
+		// Login tasks are complete even on an old save without a level counter.
+		if id == blackSunLoginTask || id == returnFirstTask || winterTaskPage(id) == winterLoginPage {
+			progress = 1
+		}
+		if id == blackSunStoryTask {
+			pending, err := ordinaryBlackSunPending(ctx, queries, commanderID)
+			if err != nil {
+				return nil, err
+			}
+			if !pending {
+				continue
+			}
+			read, err := blackSunStoryRead(ctx, queries, commanderID)
+			if err != nil {
+				return nil, err
+			}
+			if read {
+				progress = 1
+			}
+		}
 		if manualShipLevelTask(config) {
 			progress, err = manualShipLevelProgress(ctx, queries, commanderID, config)
 			if err != nil {
@@ -633,7 +693,7 @@ func (game *Game) applyTaskEvents(ctx context.Context, queries *db.Queries, comm
 		taskProgress := &protobuf.SC_20002{}
 		for _, task := range tasks {
 			config, ok := taskConfigs[task.TaskID]
-			if !ok {
+			if !ok || scheduledTaskClosed(task.TaskID) {
 				continue
 			}
 			if isNewServerTask(task.TaskID) {
@@ -648,6 +708,15 @@ func (game *Game) applyTaskEvents(ctx context.Context, queries *db.Queries, comm
 			value, counted := progress(task.TaskID, config.SubType, config.TargetID, config.target, task.Progress)
 			if !counted {
 				continue
+			}
+			if task.TaskID == blackSunStoryTask {
+				pending, err := ordinaryBlackSunPending(ctx, queries, commanderID)
+				if err != nil {
+					return nil, err
+				}
+				if !pending {
+					continue
+				}
 			}
 			// TaskProxy tasks stop at their target (the second win re-sends
 			// "An Exercise" at 1/1)
@@ -733,6 +802,11 @@ func (game *Game) applyTaskEvents(ctx context.Context, queries *db.Queries, comm
 			if !counted {
 				continue
 			}
+			if activity.id == blackSunStoryPage {
+				// The story was stored before this event. Its projection already
+				// includes the current read, so do not add the event a second time.
+				value = task.progress
+			}
 			if err := queries.SetActivityTaskProgress(ctx, db.SetActivityTaskProgressParams{CommanderID: commanderID, ActID: activity.id, TaskID: task.taskID, Progress: value}); err != nil {
 				return nil, err
 			}
@@ -773,8 +847,9 @@ func (game *Game) activityTaskLists(ctx context.Context, queries *db.Queries, co
 // taskActivityTypes) running at now with their tasks, without progress.
 func openTaskActivities(now time.Time) []taskActivity {
 	var activities []taskActivity
-	for _, config := range activitySnapshot().taskActivities {
-		if !config.Time.Open(now) {
+	data := activitySnapshot()
+	for _, config := range data.taskActivities {
+		if !config.Time.Open(now) || (config.ID == blackSunStoryPage && !blackSunStoryPaired(data, now)) {
 			continue
 		}
 		activity := taskActivity{id: config.ID}
@@ -822,6 +897,21 @@ func activityTaskProgress(ctx context.Context, queries *db.Queries, commanderID 
 			activity.tasks[i].progress, activity.tasks[i].finished = row.Progress, row.Finished
 			taskConfig := taskConfigs[task.taskID]
 			if row.Finished {
+				continue
+			}
+			if activity.id == blackSunStoryPage {
+				paid, err := winterTaskSubmitted(ctx, queries, commanderID, blackSunStoryTask)
+				if err != nil {
+					return err
+				}
+				read, err := blackSunStoryRead(ctx, queries, commanderID)
+				if err != nil {
+					return err
+				}
+				activity.tasks[i] = activityTask{taskID: blackSunStoryTask, finished: paid}
+				if read {
+					activity.tasks[i].progress = 1
+				}
 				continue
 			}
 			// 补丁 55: the activity tasks "登录游戏" (sub_type 1011, target 1) have
@@ -900,6 +990,9 @@ func activityTaskProgress(ctx context.Context, queries *db.Queries, commanderID 
 // or four that neither the client's nor the server's table has, and handing
 // the client an id it has no row for breaks the page.
 func activityTaskIDs(config activityConfig, now time.Time) []uint32 {
+	if config.Type == activityTypePtHei5 {
+		return winterPassTaskIDs(config, now)
+	}
 	if config.Type != activityTypeCruise {
 		return knownTasks(config.tasks)
 	}
@@ -1007,6 +1100,9 @@ type taskClaimed struct {
 
 // taskClaim is task id if the commander can claim it.
 func (game *Game) taskClaim(ctx context.Context, commanderID, id uint32) (taskClaimed, bool, error) {
+	if allowed, err := scheduledClaimAllowed(ctx, game.DB.Queries, commanderID, id, time.Now()); err != nil || !allowed {
+		return taskClaimed{}, false, err
+	}
 	if isNewServerTask(id) {
 		if _, err := game.syncNewServerTasks(ctx, commanderID, time.Now()); err != nil {
 			return taskClaimed{}, false, err
@@ -1084,6 +1180,7 @@ func (game *Game) claimTasks(ctx context.Context, client *connection.Client, cla
 			}
 		}
 		var nextIDs []uint32
+		var updateReturn bool
 		for _, claim := range claims {
 			// Recheck under the write transaction: another connection may have
 			// claimed this task or renewed its daily generation since taskClaim.
@@ -1107,14 +1204,18 @@ func (game *Game) claimTasks(ctx context.Context, client *connection.Client, cla
 			if err != nil {
 				return err
 			}
-			allowed = allowed && dailyHeld && poolHeld && voteHeld
+			scheduled, err := scheduledClaimAllowed(ctx, tx.Queries, client.CommanderID, claim.task.TaskID, time.Now())
+			if err != nil {
+				return err
+			}
+			allowed = allowed && dailyHeld && poolHeld && voteHeld && scheduled
 			// a full vote stage's ticket task: claimed without its tickets (补丁 117)
 			voteFull, err := voteTaskFull(ctx, tx.Queries, client.CommanderID, claim.task.TaskID, time.Unix(int64(now), 0))
 			if err != nil {
 				return err
 			}
 			if !allowed || current.SubmitTime != 0 || current.AcceptTime != claim.task.AcceptTime ||
-				(isNewServerTask(claim.task.TaskID) && current.Progress < claim.config.TargetNum) {
+				((isNewServerTask(claim.task.TaskID) || blackSunTask(claim.task.TaskID) || winterTaskPage(claim.task.TaskID) != 0) && current.Progress < claim.config.TargetNum) {
 				return errRefused
 			}
 			if manualStateTask(claim.config) {
@@ -1172,6 +1273,13 @@ func (game *Game) claimTasks(ctx context.Context, client *connection.Client, cla
 				}
 			}
 			drops := configDrops(claim.drops)
+			if page := winterTaskPage(claim.task.TaskID); page != 0 || blackSunTask(claim.task.TaskID) {
+				drops, err = winterTaskDrops(claim.task.TaskID, claim.drops, time.Now())
+				if err != nil {
+					return err
+				}
+				updateReturn = updateReturn || page == winterReturnPage
+			}
 			if voteFull {
 				drops = withoutVoteTickets(drops)
 			}
@@ -1180,7 +1288,8 @@ func (game *Game) claimTasks(ctx context.Context, client *connection.Client, cla
 				return err
 			}
 			drops, guildNotices = append(drops, guildDrops...), append(guildNotices, notices)
-			if err := tx.grantDrops(drops); err != nil {
+			drops, err = tx.grantPackRewards(drops)
+			if err != nil {
 				return err
 			}
 			awards = append(awards, drops...)
@@ -1190,6 +1299,15 @@ func (game *Game) claimTasks(ctx context.Context, client *connection.Client, cla
 			}
 			tx.event(handbookEvents...)
 			nextIDs = append(nextIDs, claim.config.next...)
+		}
+		if updateReturn {
+			changed, err := syncWinterReturn(ctx, tx.Queries, client.CommanderID, time.Now())
+			if err != nil {
+				return err
+			}
+			if changed != nil {
+				tx.push(changed)
+			}
 		}
 		tx.afterEvents(func() (err error) {
 			next, err = acceptTasks(ctx, tx.Queries, client.CommanderID, nextIDs, now)
@@ -1329,6 +1447,23 @@ func (tx *Tx) finishActivityTasks(actID uint32, tasks []activityTask) ([]*protob
 		if finished[task.taskID] {
 			return nil, nil, errRefused
 		}
+		if actID == blackSunStoryPage || task.taskID == blackSunStoryTask {
+			now := time.Now()
+			if actID != blackSunStoryPage || task.taskID != blackSunStoryTask || !blackSunStoryPaired(activitySnapshot(), now) {
+				return nil, nil, errRefused
+			}
+			paid, err := winterTaskSubmitted(tx.ctx, tx.Queries, tx.commanderID, blackSunStoryTask)
+			if err != nil {
+				return nil, nil, err
+			}
+			allowed, err := blackSunScheduleAllows(tx.ctx, tx.Queries, tx.commanderID, blackSunStoryTask, now)
+			if err != nil {
+				return nil, nil, err
+			}
+			if paid || !allowed {
+				return nil, nil, errRefused
+			}
+		}
 		finished[task.taskID] = true
 		if err := tx.spendMaterial(taskConfigs[task.taskID]); err != nil {
 			return nil, nil, err
@@ -1344,7 +1479,12 @@ func (tx *Tx) finishActivityTasks(actID uint32, tasks []activityTask) ([]*protob
 		awards := configDrops(taskConfigs[task.taskID].awards)
 		// 补丁 94: a wharf fleet's task brings its activity_holiday_trans award
 		awards = append(awards, configDrops(holidayTransByTask[task.taskID])...)
-		if err := tx.grantDrops(awards); err != nil {
+		if activity.Type == activityTypePtHei5 {
+			err = tx.grantWinterTask(activity, awards)
+		} else {
+			awards, err = tx.grantPackRewards(awards)
+		}
+		if err != nil {
 			return nil, nil, err
 		}
 		drops = append(drops, awards...)

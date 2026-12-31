@@ -37,7 +37,7 @@ func (server *Server) registerArchives(api apiFunc) {
 	api("POST /api/commanders/{id}/archives/music", server.handleArchiveMusic)
 }
 
-// archiveFrame is a frame or wallpaper edit: {type, id}.
+// archiveFrame edits one cosmetic by drop type and id.
 func (server *Server) archiveFrame(edit func(ctx context.Context, id, kind, frame uint32) (bool, error)) func(*http.Request) (any, error) {
 	type body struct {
 		Type uint32 `json:"type"`
@@ -122,8 +122,7 @@ type archiveDetails struct {
 	Skins map[uint32]archiveSkin `json:"skins"`
 }
 
-// frameNamed is a frame or wallpaper's name and icon (IconFrame.GetIcon,
-// LivingAreaCover.GetIcon; chat frames have no texture of their own).
+// frameNamed returns the cosmetic name and its optional archive icon.
 func frameNamed(tables *lifeTables, kind, id uint32) (string, string) {
 	var name, icon string
 	switch kind {
@@ -133,6 +132,8 @@ func frameNamed(tables *lifeTables, kind, id uint32) (string, string) {
 		name = tables.chatFrames[id]
 	case game.ArchiveCover:
 		name, icon = tables.covers[id], tables.coverIcons[id]
+	case game.ArchiveCombatUI:
+		name = tables.combatUIs[id]
 	}
 	if name = strings.TrimSpace(name); name == "" {
 		name = fmt.Sprintf("#%d", id)
@@ -213,7 +214,7 @@ func (server *Server) handleArchiveDetails(r *http.Request) (any, error) {
 		reply.Frames = append(reply.Frames, archiveFrame{Type: frame.Type, ID: frame.ID, Name: name, Icon: icon, Worn: frame.Worn})
 	}
 	catalog := game.ArchiveFrameCatalog()
-	for _, kind := range []uint32{game.ArchiveIconFrame, game.ArchiveChatFrame, game.ArchiveCover} {
+	for _, kind := range []uint32{game.ArchiveIconFrame, game.ArchiveChatFrame, game.ArchiveCover, game.ArchiveCombatUI} {
 		for _, frame := range catalog[kind] {
 			name, icon := frameNamed(tables, kind, frame)
 			reply.Catalog = append(reply.Catalog, archiveFrame{Type: kind, ID: frame, Name: name, Icon: icon})

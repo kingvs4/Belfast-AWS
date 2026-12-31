@@ -242,6 +242,7 @@ func (game *Game) skinCouponOperation(client *connection.Client, config activity
 			if err := tx.buySkin(goods, 1, now); err != nil {
 				return err
 			}
+			tx.event(TaskEvent{SubType: taskSubShopSkin, Target: req.GetArg1(), Count: 1})
 			state.Data2++
 			return tx.SaveActivity(tx.ctx, db.SaveActivityParams(state))
 		})

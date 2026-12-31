@@ -529,8 +529,8 @@ func (tx *Tx) researchCatchupDrop(config researchConfig) ([]*protobuf.DROPINFO, 
 // research projects" tasks and drops its condition task.
 func (tx *Tx) claimResearch(config researchConfig) (*protobuf.TECHNOLOGYDROP, error) {
 	tx.event(TaskEvent{SubType: TaskSubResearch, Count: 1})
-	drops := researchDrops(config)
-	if err := tx.grantDrops(drops); err != nil {
+	drops, err := tx.grantDropsForReply(researchDrops(config), time.Now())
+	if err != nil {
 		return nil, err
 	}
 	catchup, err := tx.researchCatchupDrop(config)

@@ -8,7 +8,6 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/ggmolly/belfast/internal/connection"
-	"github.com/ggmolly/belfast/internal/db"
 	"github.com/ggmolly/belfast/internal/protobuf"
 )
 
@@ -211,9 +210,7 @@ func (game *Game) finishWorld(client *connection.Client, req *protobuf.CS_40003)
 		if len(fleet.Ships) > 0 {
 			flagship = fleet.Ships[0].ID
 		}
-		ships := settleBattleShips(req.GetStatistics(), byID, func(ship db.Ship) uint32 {
-			return shipBattleExp(world, 1, score, ship, ship.ID == flagship, ship.ID == mvp)
-		}, win, flagship, mvp)
+		ships := settleBattleShips(req.GetStatistics(), byID, world, 1, score, flagship, mvp, now)
 		reply.ShipExpList = ships.exps
 		reply.PlayerExp = proto.Uint32(0)
 		if win {
@@ -224,6 +221,20 @@ func (game *Game) finishWorld(client *connection.Client, req *protobuf.CS_40003)
 		tx.event(TaskEvent{SubType: 304, Count: 1})
 		if win {
 			tx.event(TaskEvent{SubType: TaskSubWin, Count: 1})
+			// A stat from a different deployed fleet cannot satisfy a
+			// group-specific mission. Count only this fleet and its support.
+			var groups []uint32
+			for _, id := range statShips {
+				participated := func(s worldShip) bool { return s.ID == id }
+				if ship, ok := byID[id]; ok && (slices.ContainsFunc(fleet.Ships, participated) ||
+					sub != nil && slices.ContainsFunc(sub.Ships, participated)) {
+					groups = append(groups, shipGroup(ship.TemplateID))
+				}
+			}
+			tx.metaEvents = append(tx.metaEvents,
+				TaskEvent{SubType: metaWorldWin, Target: expedition.Level, ShipGroups: groups, Count: 1},
+				TaskEvent{SubType: metaWorldKill, Count: uint32(len(req.GetKillIdList()))},
+			)
 			if expedition.isBoss() {
 				tx.event(TaskEvent{SubType: TaskSubDefeatBoss, Count: 1})
 			}

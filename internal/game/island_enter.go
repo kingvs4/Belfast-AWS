@@ -329,6 +329,9 @@ func (game *Game) handleIslandData(client *connection.Client, req *protobuf.CS_2
 			state = newIsland(req.GetIslandId(), uint32(serverNow().Unix()))
 		}
 		if state.commanderID == client.CommanderID {
+			if err := tx.restoreTechAbilities(state); err != nil {
+				return err
+			}
 			// the daily and weekly task offers of the day
 			if _, _, err := refreshIslandTasks(state, serverNow()); err != nil {
 				return err

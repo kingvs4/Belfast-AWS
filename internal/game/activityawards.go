@@ -76,6 +76,7 @@ func loadActivityAwardData() error {
 	}
 	activityAwardsOn = on
 	return gamedata.LoadAll(
+		loadWinterPassData,
 		gamedata.Load("battlepass_event_pt", &cruisePass),
 		gamedata.Load("battlepass_event_award", &cruiseAwards),
 	)
@@ -117,8 +118,8 @@ func (config levelAwardConfig) step(level uint32) ([]*protobuf.DROPINFO, bool) {
 //   - cruise, cmd 4 (EVENT_GET_AWARD_ALL, what the pass page sends): every
 //     level reached whose award wasn't claimed, the bonus track's too when
 //     data2 is 1. cmd 2 / 3 (a base / bonus level, arg1 its pt) are what
-//     ActivityCrusingOPCommand also sends. cmd 1 belongs to the PSS_HEI5
-//     page (another type), it isn't answered here.
+//     ActivityCrusingOPCommand also sends.
+//   - winter pass (type 130), cmd 1: claim all eligible levels.
 func (game *Game) activityAwardOperation(client *connection.Client, config activityConfig, req *protobuf.CS_11202) error {
 	ctx := context.Background()
 	reply := &protobuf.SC_11203{Result: result(nil)}
@@ -131,13 +132,16 @@ func (game *Game) activityAwardOperation(client *connection.Client, config activ
 			reply.AwardList, err = tx.storyAward(config, req)
 		case activityTypeCruise:
 			reply.AwardList, err = tx.cruiseAward(config, req)
+		case activityTypePtHei5:
+			reply.AwardList, err = tx.winterPassAward(config, req)
 		default:
 			err = errRefused
 		}
 		if err != nil {
 			return err
 		}
-		return tx.grantDrops(reply.AwardList)
+		reply.AwardList, err = tx.grantPackRewards(reply.AwardList)
+		return err
 	})
 	if refused(err) {
 		return client.Send(&protobuf.SC_11203{Result: result(errRefused)})
@@ -222,7 +226,7 @@ func (tx *Tx) cruiseClaims(activityID uint32) (map[uint32]bool, error) {
 // the base level of pt arg1, cmd 3 its bonus level.
 func (tx *Tx) cruiseAward(config activityConfig, req *protobuf.CS_11202) ([]*protobuf.DROPINFO, error) {
 	pass, ok := cruisePass[config.ID]
-	if !ok || len(pass.Target) == 0 || len(pass.Award) < len(pass.Target) || len(pass.AwardPay) < len(pass.Target) {
+	if !ok {
 		return nil, errRefused
 	}
 	cmd := req.GetCmd()
@@ -237,8 +241,17 @@ func (tx *Tx) cruiseAward(config activityConfig, req *protobuf.CS_11202) ([]*pro
 	if err != nil {
 		return nil, err
 	}
+	return tx.claimPass(state, pass, pt, cmd, req.GetArg1(), cruiseAwardDrop)
+}
+
+// Both pass types persist the thresholds themselves, separately by track.
+// A missing drop must not consume a level in a multi-level claim.
+func (tx *Tx) claimPass(state db.CommanderActivity, pass cruisePassConfig, pt, cmd, selected uint32, award func(uint32) []*protobuf.DROPINFO) ([]*protobuf.DROPINFO, error) {
+	if len(pass.Target) == 0 || len(pass.Award) < len(pass.Target) || len(pass.AwardPay) < len(pass.Target) {
+		return nil, errRefused
+	}
 	paid := state.Data2 == 1
-	claims, err := tx.cruiseClaims(config.ID)
+	claims, err := tx.cruiseClaims(state.ActivityID)
 	if err != nil {
 		return nil, err
 	}
@@ -248,16 +261,24 @@ func (tx *Tx) cruiseAward(config activityConfig, req *protobuf.CS_11202) ([]*pro
 		if target > pt {
 			break
 		}
-		if cmd != 4 && target != req.GetArg1() {
+		if cmd != 4 && target != selected {
 			continue
 		}
 		if cmd != 3 && !slices.Contains(state.Data1List, target) {
 			state.Data1List = append(state.Data1List, target)
-			drops = append(drops, cruiseAwardDrop(pass.Award[i])...)
+			level := award(pass.Award[i])
+			if len(level) == 0 {
+				return nil, errRefused
+			}
+			drops = append(drops, level...)
 		}
 		if cmd != 2 && paid && !claims[target] {
 			payClaimed = append(payClaimed, target)
-			drops = append(drops, cruiseAwardDrop(pass.AwardPay[i])...)
+			level := award(pass.AwardPay[i])
+			if len(level) == 0 {
+				return nil, errRefused
+			}
+			drops = append(drops, level...)
 		}
 	}
 	if len(drops) == 0 {
@@ -265,7 +286,7 @@ func (tx *Tx) cruiseAward(config activityConfig, req *protobuf.CS_11202) ([]*pro
 	}
 	for _, target := range payClaimed {
 		if err := tx.AddActivityKeyValue(tx.ctx, db.AddActivityKeyValueParams{
-			CommanderID: tx.commanderID, ActivityID: config.ID, ListKey: cruisePayClaimList, ItemKey: target, Value: 1,
+			CommanderID: tx.commanderID, ActivityID: state.ActivityID, ListKey: cruisePayClaimList, ItemKey: target, Value: 1,
 		}); err != nil {
 			return nil, err
 		}

@@ -110,6 +110,7 @@ func (game *Game) Register() {
 	packets.Handle(game.handleChangeCover)
 	packets.Handle(game.handleStoryList)
 	packets.Handle(game.handleLoadingPics)
+	packets.Handle(game.handleChangeCgPainting)
 	packets.Handle(game.handleShipCount)
 	packets.Handle(game.handleGMCommand)
 	packets.Handle(game.handleChangeChatRoom)
@@ -125,6 +126,7 @@ func (game *Game) Register() {
 	// Operation Siren: ports and items
 	packets.Handle(game.handleWorldPortReq)
 	packets.Handle(game.handleWorldPortShopping)
+	packets.Handle(game.handleWorldPortShoppingList)
 	packets.Handle(game.handleWorldShipRepair)
 	packets.Handle(game.handleWorldFleetRedeploy)
 	packets.Handle(game.handleWorldItemUse)
@@ -655,8 +657,10 @@ var loginBurst = []loginPush{
 		return &protobuf.SC_11000{Timestamp: proto.Uint32(uint32(l.now.Unix())), Monday_0OclockTimestamp: proto.Uint32(uint32(mondayReference()))}, nil
 	},
 	func(game *Game, l *login) (proto.Message, error) { return game.playerInfo(l.ctx, l.commander, l.ships) },
-	// PlayerProxy: no benefit buffs
-	empty[protobuf.SC_11015](),
+	// PlayerProxy: currently active benefit buffs
+	func(game *Game, l *login) (proto.Message, error) {
+		return winterBuffList(l.ctx, l.queries, l.commander.ID, l.now)
+	},
 	// RefluxProxy: the returning player campaign
 	func(game *Game, l *login) (proto.Message, error) {
 		return refluxInfo(l.ctx, l.queries, l.commander.ID, l.now)
@@ -795,6 +799,9 @@ func (game *Game) handleLoadPlayerData(client *connection.Client, req *protobuf.
 		return err
 	}
 	if err := game.DB.InTx(ctx, func(q *db.Queries) error {
+		if err := settleWinterSecretary(ctx, q, commander.ID, now, 0); err != nil {
+			return err
+		}
 		if _, err := syncManualStateTasks(ctx, q, commander.ID); err != nil {
 			return err
 		}
@@ -802,6 +809,15 @@ func (game *Game) handleLoadPlayerData(client *connection.Client, req *protobuf.
 			return err
 		}
 		if _, err := syncTaskPoolTasks(ctx, q, commander.ID, now); err != nil {
+			return err
+		}
+		if _, err := syncWinterLogin(ctx, q, commander.ID, now); err != nil {
+			return err
+		}
+		if _, err := syncWinterReturn(ctx, q, commander.ID, now); err != nil {
+			return err
+		}
+		if err := resumeBlackSunTasks(ctx, q, commander.ID, now); err != nil {
 			return err
 		}
 		// the running vote stages' ticket tasks (activityvote.go, 补丁 83)

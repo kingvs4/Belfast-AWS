@@ -57,6 +57,8 @@ type shipTemplate struct {
 	blueprint bool
 	// its ship_data_statistics skin_id, the skin it wears by default
 	defaultSkin uint32
+	// An initial affinity override is tied to the exact template ID.
+	initialIntimacy uint32
 }
 
 // equips are what the ship comes with, equip_id_1..3.
@@ -506,6 +508,26 @@ func loadShipData() error {
 		if len(group.ShareGroupID) > 0 {
 			shareGroups[group.GroupType] = group.ShareGroupID
 		}
+	}
+	// CN stores a zero-width non-joiner immediately before the underscore.
+	for _, key := range []string{"favorability\u200c_special_character", "favorability_special_character"} {
+		if _, ok := gameset[key]; !ok {
+			continue
+		}
+		var values [][]uint32
+		if err := gamedata.GamesetDescription(key, &values); err != nil {
+			return err
+		}
+		for _, pair := range values {
+			if len(pair) != 2 || pair[0] == 0 || pair[1] == 0 {
+				return gamedata.Missing("gameset", "%s template and initial intimacy", key)
+			}
+			if row, ok := templates[pair[0]]; ok {
+				row.initialIntimacy = pair[1]
+				templates[pair[0]] = row
+			}
+		}
+		break
 	}
 	shipTemplates = map[uint32]shipTemplate{}
 	ownableShips = map[uint32]shipTemplate{}
