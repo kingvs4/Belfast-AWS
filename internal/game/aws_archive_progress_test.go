@@ -29,13 +29,23 @@ func checkArchiveRecord(t *testing.T, g *Game, commander, archive, progress uint
 	client := &connection.Client{CommanderID: commander}
 	pp143Record(t, g, client, archive, progress)
 	reader := bytes.NewReader(reflect.ValueOf(client).Elem().FieldByName("writeBuffer").Bytes())
-	frame, err := protocol.ReadFrame(reader)
-	must(t, err)
-	if protocol.ParseHeader(frame).ID != 11217 {
+	// Task updates can be queued ahead of the reply on a loaded server.
+	var reply *protobuf.SC_11217
+	for reader.Len() > 0 {
+		frame, err := protocol.ReadFrame(reader)
+		must(t, err)
+		if protocol.ParseHeader(frame).ID != 11217 {
+			continue
+		}
+		if reply != nil {
+			t.Fatal("duplicate SC_11217")
+		}
+		reply = new(protobuf.SC_11217)
+		must(t, proto.Unmarshal(frame[protocol.HeaderSize:], reply))
+	}
+	if reply == nil {
 		t.Fatal("missing SC_11217")
 	}
-	var reply protobuf.SC_11217
-	must(t, proto.Unmarshal(frame[protocol.HeaderSize:], &reply))
 	if (reply.GetResult() == 0) != ok {
 		t.Fatalf("activity %d progress %d result %d", archive, progress, reply.GetResult())
 	}
