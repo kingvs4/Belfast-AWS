@@ -7,7 +7,7 @@ import (
 	"github.com/ggmolly/belfast/internal/protobuf"
 )
 
-// 25 (夜班修复窗口 2026-12-07): the technology catch-up pages (type 69).
+// 社区修复补丁 25 (2026-12-07): the technology catch-up pages (type 69).
 
 const catchupActivity = 4950 // itemid 42034 (a blueprint), config_id 22
 

@@ -14,7 +14,7 @@ import (
 	"github.com/ggmolly/belfast/internal/protobuf"
 )
 
-// 30 (接手窗 2026-12-07): the daily tasks of activity 51405 (29208 build, 29209
+// 补丁 30 (2026-12-07): the daily tasks of activity 51405 (29208 build, 29209
 // win 15 battles, 29210 clear a hard main stage; task type 36) start over at
 // each server midnight.
 
@@ -247,7 +247,7 @@ func TestDailyActivityMidnightPushDropsAndGivesTheTasksBack(t *testing.T) {
 	}
 }
 
-// 31 (接手窗 2026-12-07): activity 1000145 (Capsule Rerun 9, the lightweight
+// 补丁 31 (2026-12-07): activity 1000145 (Capsule Rerun 9, the lightweight
 // Lexington II rerun, type 13, always) refreshes its four daily tasks every
 // day too (user): 10000515 build, 10000516 win 15, 10000517 clear a hard
 // stage, 10000518 clear an event stage. Its other 17 tasks are one-off.

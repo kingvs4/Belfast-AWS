@@ -8,7 +8,7 @@ import (
 	"github.com/ggmolly/belfast/internal/connection"
 )
 
-// 15 (夜班修复窗口 2026-12-07): picture puzzle activities (type 21).
+// 社区修复补丁 15 (2026-12-07): picture puzzle activities (type 21).
 // 51413: four pickup pieces 68771..68774, no awards. 4889: twelve dropped pieces.
 
 func pzOp(t *testing.T, game *Game, client *connection.Client, act, cmd, piece uint32) {

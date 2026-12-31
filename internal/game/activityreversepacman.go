@@ -41,7 +41,7 @@ import (
 //     role's favorability is exactly at (GetUpgradeFavorability) has an
 //     optional flag (love_level_show[i][2]) and the player picks it.
 //
-// Server rules (推断, see 自拟数值登记 补丁 93): cmd 3 gives
+// Inferred reward rules (patch 93). Command 3 gives
 // activity_chasing_level.first_clear_reward on the level's first clear only
 // (the table has no other reward) and is refused before the level's
 // unlock_date; the use time is not checked against time_limit (the duration

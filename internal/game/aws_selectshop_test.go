@@ -8,7 +8,7 @@ import (
 	"github.com/ggmolly/belfast/internal/connection"
 )
 
-// 18 (夜班修复窗口 2026-12-07): the meta shop (ACTIVITY_TYPE_SHOP_SELECTABLE,
+// 社区修复补丁 18 (2026-12-07): the meta shop (ACTIVITY_TYPE_SHOP_SELECTABLE,
 // 119, activity 7104): goods of activity_shop_template paid with item 21000.
 // 12011 is the one goods where a ship is chosen (commodity_id_list); not served.
 

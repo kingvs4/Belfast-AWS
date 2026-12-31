@@ -12,7 +12,7 @@ import (
 	"github.com/ggmolly/belfast/internal/protobuf"
 )
 
-// 32 (接手窗 2026-12-07): the story task 29207 of activity 51405 (BossRush
+// 补丁 32 (2026-12-07): the story task 29207 of activity 51405 (BossRush
 // Veritas Academy): "finish the story mode", 20 stories 8181-8200, reward
 // equip skin 4492.
 

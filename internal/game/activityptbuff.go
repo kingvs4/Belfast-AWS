@@ -13,7 +13,7 @@ import (
 	"github.com/ggmolly/belfast/internal/protobuf"
 )
 
-// 夜班修复窗口 14 (2026-12-07): ACTIVITY_TYPE_PT_BUFF (74), the old PT pages.
+// 社区修复补丁 14 (2026-12-07): ACTIVITY_TYPE_PT_BUFF (74), the old PT pages.
 //
 // Where the PT comes from (client, static): ActivityPtData reads the activity's
 // data1 as the points and its pt as the player_resource that earns them;
@@ -34,7 +34,7 @@ import (
 // adds to it, the server does on each vote taken, activityvote.go). Not done
 // (refused as before): cmd 2/5 (no page here converts).
 //
-// 补丁 88 (2026-12-11, D142): the buff pages (IdolV3PtPage 5308, DOAPtPage
+// 补丁 88 (2026-12-11): the buff pages (IdolV3PtPage 5308, DOAPtPage
 // 50806) count and claim their PT like the others, and train their buffs with
 // cmd 3 (ActivityNewPtOPCommand / ActivityPtData): data2_list are the
 // target_buff levels trained, data3_list each buff_group's current buff (its
@@ -44,8 +44,8 @@ import (
 // puts arg2 in place of the old buff. A group's last buff gives its
 // drop_display. Both lists live in str_data1 (ptBuffLists), as the card
 // puzzle does. What the buffs do (battle damage, ship exp, skill time, dorm
-// exp: benefit_buff_template) is not applied: a buff alone is out of scope
-// (D142), it is listed as 待核.
+// exp in benefit_buff_template) requires separate settlement logic.
+// These effects remain unverified.
 
 // ptBuffEligible is the activity_event_pt row of a type 74 activity this
 // implements.

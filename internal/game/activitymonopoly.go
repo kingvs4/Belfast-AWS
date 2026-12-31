@@ -41,9 +41,9 @@ import (
 //
 // The events' rewards are their story texts' (gamecfg/story/saichedafuweng
 // eventv2-*: "获得了奖励【物资*100】"...: the drop ids 902792... have no content
-// anywhere, see notes\掉落编号-到底有没有-20261210.md); 强化部件T3 is read as
+// in the client data). 强化部件T3 is read as
 // 通用部件T3 (17003), 五星 / 四星装备设计图纸 as the mystery designs 52003 /
-// 52004 drawn when given. SELF-MADE (notes\自拟数值登记.md): which events a
+// 52004 drawn when given. The following choices are local estimates: which events a
 // cell's icon draws (no table says: monopolyIconEvents) and their weights,
 // that a move stops on cell 1 when it laps (the client resets the ship
 // there), that the start cell has no event, and that picking a ship gives

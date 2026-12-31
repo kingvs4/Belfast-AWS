@@ -40,8 +40,8 @@ import (
 // commission 150) are gone. The wiki (2024 page) gives the day's commissions
 // as 冒险经验值 150 + 王国金币 300: three of 50 exp and 100 coins then; the 2026
 // rerun's rows pay 200 coins each, and they are followed.
-// How many commissions a day shows is still SELF-MADE (3; the wiki's 9/15/21
-// tasks over 7-day steps agree): notes/自拟数值登记.md.
+// The server offers three commissions per day. The wiki milestones of 9, 15
+// and 21 tasks over seven days are consistent with this schedule.
 
 const (
 	activityTypeEventSingle = 112

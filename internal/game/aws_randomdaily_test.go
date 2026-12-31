@@ -14,7 +14,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// A2 (夜班修复窗口 2026-12-06): activity 1000153, ACTIVITY_TYPE_RANDOM_DAILY_TASK.
+// 社区修复补丁 2 (2026-12-06): activity 1000153, ACTIVITY_TYPE_RANDOM_DAILY_TASK.
 // Static evidence only; these tests drive the real entry points
 // (handleActivityOperation, handleSubmitTask, commit, taskList).
 

@@ -17,7 +17,7 @@ import (
 	"github.com/ggmolly/belfast/internal/protobuf"
 )
 
-// 夜班修复窗口 29 (2026-12-07): ACTIVITY_TYPE_BOSS_RUSH (93), the normal series
+// 社区修复补丁 29 (2026-12-07): ACTIVITY_TYPE_BOSS_RUSH (93), the normal series
 // of an activity (51402's 7001 简单, 7002 普通, 7003 困难, 7004 S.P).
 // See below for E.X and chapterautorush.go for handovers.
 //
@@ -79,7 +79,7 @@ const (
 // sub_type 108 ones ("取得EX关卡的第一场战斗胜利", target 1). Not done: the
 // SC_24100 {score, act_id} a won battle pushes for the rank activity (type 94,
 // 51403): the score formula is server-side (ex_count [8000,20,0.2,1000,0.8],
-// which no Lua reads) and no source says it (notes\待用户查-奖励缺数据.md 4).
+// which the Lua scripts do not read). The score formula is unknown.
 
 // activity_series_enemy row
 type bossRushSeriesConfig struct {

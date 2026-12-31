@@ -15,7 +15,7 @@ import (
 	"github.com/ggmolly/belfast/internal/protobuf"
 )
 
-// 补丁 89 (2026-12-11, D142 队列第 2 项): ACTIVITY_TYPE_TURNTABLE (61), 5096
+// 补丁 89 (2026-12-11): ACTIVITY_TYPE_TURNTABLE (61), 5096
 // (SenrankaguraTaskPage). Its row is activity_event_turning[config_id]:
 // total_num draws, task_table[index] the tasks of each index.
 //
@@ -33,9 +33,9 @@ import (
 //   - data3 = total_num and no list on: cmd 1 without arg1, the client sets
 //     data2 = 1, data3 + 1 (the final award).
 //
-// Server choices (推断, notes\自拟数值登记.md): the index is drawn among those
-// not drawn yet, each as likely; the final award gives nothing, as no table
-// says what it is (the page only shows a lock / got image): 待用户查 (D142).
+// The server draws uniformly from the remaining entries. This is a local
+// assumption. The final prize is unknown. The client only shows
+// a lock or a claimed icon, so the server skips that prize.
 
 const activityTypeTurntable = 61
 

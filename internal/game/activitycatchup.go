@@ -10,7 +10,7 @@ import (
 	"github.com/ggmolly/belfast/internal/protobuf"
 )
 
-// 夜班修复窗口 25 (2026-12-07): ACTIVITY_TYPE_BLUEPRINT_CATCHUP (69), the
+// 社区修复补丁 25 (2026-12-07): ACTIVITY_TYPE_BLUEPRINT_CATCHUP (69), the
 // "technology catch-up" pages (17 activities, one per research series).
 //
 // The page itself sends nothing (TecCatchupTemplatePage: a bar of data1 over
@@ -24,8 +24,8 @@ import (
 // How many per project: the wiki (军部研究室, 定向追赶) says 1 to 3, fixed per
 // kind of project and tied to the project's time; the activity gives the same
 // extra blueprints. The wiki gives no table, so researchExtraBlueprints below
-// splits the project times into three tiers (SELF-MADE tiers, registered in
-// notes\自拟数值登记.md); the page's limit is obtain_max.
+// uses three estimated time tiers.
+// The activity caps the total at obtain_max.
 
 const activityTypeBlueprintCatchup = 69
 

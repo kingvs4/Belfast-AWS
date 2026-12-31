@@ -9,7 +9,7 @@ import (
 	"github.com/ggmolly/belfast/internal/db"
 )
 
-// 21 (夜班修复窗口 2026-12-07): the 66 historical limited constructions whose
+// 社区修复补丁 21 (2026-12-07): the 66 historical limited constructions whose
 // config_data was emptied (activity_build_up.json): the exchange row's ship and
 // the ships the client names in buildship_tip are their rate-up ships (the
 // weights are 自拟).

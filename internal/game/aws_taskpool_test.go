@@ -13,7 +13,7 @@ import (
 	"github.com/ggmolly/belfast/internal/protobuf"
 )
 
-// 19 (夜班修复窗口 2026-12-07): task pools (type 86), 4919: config_id 1,
+// 社区修复补丁 19 (2026-12-07): task pools (type 86), 4919: config_id 1,
 // tasks 18963 18964 18965 (type 14, sub_type 1011), award [2,30314,1] each.
 
 const tpActivity = 4919

@@ -10,7 +10,7 @@ import (
 	"github.com/ggmolly/belfast/internal/protobuf"
 )
 
-// 补丁 35 (2026-12-07, 下一窗): ACTIVITY_TYPE_SKIN_FAKE_PACKAGE (131), the
+// 补丁 35 (2026-12-07): ACTIVITY_TYPE_SKIN_FAKE_PACKAGE (131), the
 // skin bundle of 50242 / 50660 / 50661 ("买齐 3 件指定换装，送永恒礼盒").
 //
 // Client, static (ChargeActGiftLayer, ChargeActGiftMediator, GiftActCommodity,
@@ -26,7 +26,7 @@ import (
 //   not sent, it is taken off the player on result 0 (reducePlayerOwn) and data1
 //   becomes 1, the bundle is bought once; award_list is what the client shows
 //   and adds (the skins that were not owned, and the gift).
-// No probability anywhere: it is a fixed bundle (D047). Gems are spent as the
+// This bundle has fixed contents. Gems are spent as the
 // skin shop does (free gems first); a bundle that cannot be paid is refused
 // and nothing is taken.
 

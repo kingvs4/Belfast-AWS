@@ -4,7 +4,7 @@ import (
 	"testing"
 )
 
-// A4 (夜班修复窗口 2026-12-06): a rerun package leaves out the activities the
+// 社区修复补丁 6 (2026-12-06): a rerun package leaves out the activities the
 // server can't run (rerunWithheld), so a player who picks it meets no half-built
 // entrance.
 

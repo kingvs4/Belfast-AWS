@@ -21,9 +21,9 @@ import (
 // has no config_data / config_id / reward table anywhere: what it gives is the
 // server's.
 //
-// SELF-MADE (自拟, notes/自拟数值登记.md), as the user decided: the commander
-// counts as having charged (no money is involved, data1 is always 1), and one
-// take gives chargeAwardDrops, once.
+// For this server, data1 is always 1. Every commander qualifies
+// without a payment. The first claim delivers chargeAwardDrops and
+// the saved claim flag prevents duplicate rewards.
 //
 // 补丁 76 (2026-12-11): what the take gives is no longer self-made. The wiki
 // page 「碧蓝海事局萌新下海指南」 says 「首冲奖励，冲个1元就能得到 萨拉托加」:

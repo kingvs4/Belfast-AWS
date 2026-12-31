@@ -10,7 +10,7 @@ import (
 	"github.com/ggmolly/belfast/internal/gamedata"
 )
 
-// 补丁 88 (2026-12-11, D142): the buff training of the type 74 PT pages
+// 补丁 88 (2026-12-11): the buff training of the type 74 PT pages
 // 5308 (IdolV3PtPage) and 50806 (DOAPtPage). 5308: pt 407, targets 100, 300,
 // 500, 700, 1000, ...; buff_group [[26,27,28],[29,30,31],[32,33,34]];
 // target_buff [3,6,10,14,18,22]; drop_display gives item 30355 for 28/31/34.

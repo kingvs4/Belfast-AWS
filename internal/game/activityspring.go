@@ -12,7 +12,7 @@ import (
 	"github.com/ggmolly/belfast/internal/protobuf"
 )
 
-// 补丁 34 (2026-12-07, 接手窗之后的窗口): the hot spring activities,
+// 补丁 34 (2026-12-07): the hot spring activities,
 // ACTIVITY_TYPE_HOTSPRING (91, SpringActivity) and ACTIVITY_TYPE_HOTSPRING_2
 // (100, Spring2Activity, the fireworks + hot spring pages).
 //

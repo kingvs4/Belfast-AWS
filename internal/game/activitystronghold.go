@@ -30,8 +30,8 @@ import (
 // (updateKVPList(1, arg1, canGetIndex)) and shows the reply's award_list. The
 // totals of com_add per stronghold (70, 155, 130) are exactly the last reward
 // thresholds. What is not said: whether the furniture itself (fur_id) is
-// given; it is not, the client only shows its picture. Logged in
-// notes\\自拟数值登记.md: nothing, every number is the client's.
+// given. This implementation only displays the furniture in the client.
+// Reward quantities come from the client tables.
 
 const (
 	activityTypeStronghold = 127

@@ -15,7 +15,7 @@ import (
 	"github.com/ggmolly/belfast/internal/protobuf"
 )
 
-// 补丁 42 (2026-12-08, 下一窗): ACTIVITY_TYPE_FRESH_TEC_CATCHUP (71, 632 "新手科研追赶",
+// 补丁 42 (2026-12-08): ACTIVITY_TYPE_FRESH_TEC_CATCHUP (71, 632 "新手科研追赶",
 // always open), the research catch-up phases shown in the Training Camp.
 //
 // Client, static (TrainingCampScene.initTecPanel / updateTecPanel /

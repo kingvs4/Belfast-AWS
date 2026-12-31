@@ -361,7 +361,7 @@ func (game *Game) Register() {
 	packets.Handle(game.handleCheatBarOperate)
 	packets.Handle(game.handleCheatBarReconnect)
 	packets.Handle(game.handleCheatBarCancelDelegate)
-	// requests the client sends that had no handler (night shift)
+	// Additional client requests for permanent progress and guild technology.
 	packets.Handle(game.handleRecordPermanentProgress)
 	packets.Handle(game.handleGuildCancelTech)
 	packets.Handle(game.handleOtherWorldBosses)

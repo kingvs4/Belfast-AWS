@@ -8,8 +8,8 @@ import (
 	"github.com/ggmolly/belfast/internal/gamedata"
 )
 
-// 补丁 58 (2026-12-09): the "待核" activities read to the end (D101). Tests
-// only: they keep what the reading found true.
+// 补丁 58 (2026-12-09). Check how event pages share chapters with reruns
+// and how the server resolves their configuration.
 
 // the 29 type 12 pages whose chapters' act_id names another activity: the
 // original pages and their reruns list the same chapters, the chapters have

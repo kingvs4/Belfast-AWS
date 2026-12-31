@@ -9,7 +9,7 @@ import (
 	"github.com/ggmolly/belfast/internal/protobuf"
 )
 
-// 补丁 38 (2026-12-07, 下一窗): the reward of a chapter's first clear that no
+// 补丁 38 (2026-12-07): the reward of a chapter's first clear that no
 // client table holds. The client shows an event map's "通关奖励" on its page and
 // takes what the settlement (SC_40004 drop_info) says; the amounts are the
 // server's, here server/chapter_clear_drops.json ({"chapters": {"<chapter id>":

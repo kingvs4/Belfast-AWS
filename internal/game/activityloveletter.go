@@ -50,7 +50,7 @@ import (
 // first secretary's lover character (its group, or the character whose
 // relate_group_id has it), else Akashi 31201 (the wiki's 茗, for
 // collaboration ships); the starter ship stands in for a missing secretary.
-// Logged in notes\自拟数值登记.md.
+// The fallback for a missing secretary is a local choice.
 
 const (
 	activityTypeLoveLetterUp   = 133

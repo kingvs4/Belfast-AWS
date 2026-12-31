@@ -9,7 +9,7 @@ import (
 
 // 补丁 111 (2026-12-12): the seats of a room (seat / unseat / remove /
 // full), who hosts a room once its host is gone (rehost) and who keys a game
-// whose host leaves (handOver). D164 covered the host leaving a lobby room
+// whose host leaves (handOver). Lobby coverage includes passing ownership
 // to the next seated commander and the room closing with commanders gone.
 
 // noEmptyMembers drops the id 0 leaveRoom (补丁 106) makes a member for each

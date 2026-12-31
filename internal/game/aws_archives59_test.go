@@ -13,7 +13,7 @@ import (
 )
 
 // 补丁 59 (2026-12-09): the four "常驻复刻" War Archives rows that replaced
-// the old event stages of the 10 "要自己造" activities (D102). Tests only.
+// the stages of ten historical events. These tests cover the replacement rows.
 
 func TestPastEventArchivesAreServedWhole(t *testing.T) {
 	fullManualFixture(t)

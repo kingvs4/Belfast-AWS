@@ -8,7 +8,7 @@ import (
 	"github.com/ggmolly/belfast/internal/db"
 )
 
-// A3b (夜班修复窗口 2026-12-06): activity 1000152, the free build ticket (type
+// 社区修复补丁 4 (2026-12-06): activity 1000152, the free build ticket (type
 // 80, config_data [16], config_client [220008]) pays builds of pool 16
 // (activity 1000147) one ticket each. Static evidence only.
 

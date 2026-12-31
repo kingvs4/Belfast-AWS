@@ -13,7 +13,7 @@ import (
 	"github.com/ggmolly/belfast/internal/protobuf"
 )
 
-// 夜班修复窗口 15 (2026-12-07): ACTIVITY_TYPE_PUZZLA (21), the picture puzzle
+// 社区修复补丁 15 (2026-12-07): ACTIVITY_TYPE_PUZZLA (21), the picture puzzle
 // events (activity_event_picturepuzzle, keyed by the activity id).
 //
 // Client (ActivityPuzzlePicecOPCommand, PuzzleActivity, Drop.lua, activity.lua),

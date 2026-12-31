@@ -12,7 +12,7 @@ import (
 	"github.com/ggmolly/belfast/internal/protobuf"
 )
 
-// 夜班修复窗口 17 (2026-12-07): ACTIVITY_TYPE_MANUAL_SIGN (109), the black
+// 社区修复补丁 17 (2026-12-07): ACTIVITY_TYPE_MANUAL_SIGN (109), the black
 // friday style 3-day sign-in (ManualSignActivity, ActivityManualSignCommand,
 // ManualSignDoneCommand; activity_event_sign[activity id].drop_display).
 //

@@ -38,8 +38,8 @@ import (
 // 59543 冒险经验值, and on 魔王城 59542 王国金币); the wiki's 作战模式 table
 // gives the numbers (西方 30 / 中部 70 / 东方 120 / 魔王城 450 and 300 coins /
 // 巨龙巢穴 150). They are paid as the rerun's resources 626 / 625 (the pages of
-// 50374 / 50376 read those), not as 402 / 401 the icons belong to: self-made,
-// logged in notes\自拟数值登记.md. The other items award_display shows have no
+// 50374 / 50376 read those). Substituting these IDs for 402 / 401 is a local choice.
+// The other items in award_display have no
 // count anywhere and are not paid. The collab stages pay nothing themselves:
 // their tasks (type 13 pages 5991 / 50847 / 51306, sub_type 20 target the
 // stage) do, counted by the win event below. The 巨龙巢穴's guardian buffs

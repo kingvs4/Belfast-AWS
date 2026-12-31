@@ -36,7 +36,7 @@ import (
 //     66001-66004 set to 0, number[1] of 66005 added.
 //
 // Server rules: 1007 is served for the HOLIDAY_VILLA tasks only (its other
-// tasks, type 6, are the BUFF pages', D142); its progress is target_num once
+// tasks, type 6, are the BUFF pages'); its progress is target_num once
 // every target_id_2 item is held, else 0 (推断: the client never computes it).
 // cmd 1 is refused: how many 重建币 the materials make has no source
 // (config_data[5] = {100, 100, 0, 0} is read by no Lua; 待核).

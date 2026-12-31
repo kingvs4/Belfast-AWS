@@ -10,7 +10,7 @@ import (
 	"github.com/ggmolly/belfast/internal/db"
 )
 
-// 夜班修复窗口 12 (2026-12-07): grafting (type 10, 1000155 for the construction
+// 社区修复补丁 12 (2026-12-07): grafting (type 10, 1000155 for the construction
 // 1000147) and the act_time hours of rerun packages 8 and 9, which the data dir
 // had wrong (package 8 held package 7's entry, package 9 none).
 

@@ -9,7 +9,7 @@ import (
 	"github.com/ggmolly/belfast/internal/connection"
 )
 
-// 夜班修复窗口 (2026-12-07): the random daily task draw is generic in config_id.
+// 社区修复补丁 11 (2026-12-07): the random daily task draw is generic in config_id.
 // Every type 110 activity in activity_template must have a turning row whose tasks
 // exist, and a draw of any of them must work end to end (矩阵 v2 marks all 14 可开).
 

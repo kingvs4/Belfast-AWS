@@ -14,9 +14,9 @@ import (
 
 // TaskSubShipDefeatBoss is task_data_template sub_type 16, "defeat boss X
 // with ship Y": target_id the boss expedition ids (two, the A/B and C/D
-// versions of it), target_id_2 the ship's templates (its four forms). Official
-// rule, as the user states it: the ship only has to be in the fleet that wins
-// the battle, nobody has to land the last hit. A task whose desc reads
+// versions of it), target_id_2 the ship's templates (its four forms). For credit,
+// the ship must be in the fleet that wins the battle. It does not need to
+// land the last hit. A task whose desc reads
 // "且存活" (35 of the 70) also needs the ship to be alive at the end.
 const TaskSubShipDefeatBoss = 16
 

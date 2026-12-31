@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// 22 (夜班修复窗口 2026-12-07): PT ranking (type 16) and boss ranking (type 46).
+// 社区修复补丁 22 (2026-12-07): PT ranking (type 16) and boss ranking (type 46).
 
 func rankActivities(t *testing.T) (pt, boss uint32) {
 	t.Helper()

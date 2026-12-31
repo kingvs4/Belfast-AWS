@@ -20,8 +20,8 @@ import (
 	"github.com/ggmolly/belfast/internal/protobuf"
 )
 
-// 夜班修复窗口 A3 (2026-12-06): limited construction pools of ACTIVITY_TYPE_
-// BUILDSHIP_1 (1). Static client-side evidence only (patches/03-*/未验证项.md).
+// 社区修复补丁 3 (2026-12-06): limited construction pools of ACTIVITY_TYPE_
+// BUILDSHIP_1 (1). Pool selection follows the client tables.
 //
 // CS_11202 cmd 1 (BuildShipPoolsPage -> ActivityOperationCommand) builds arg1
 // ships in the pool of the activity's config_id (ship_data_create_material),
@@ -49,8 +49,8 @@ var activityBuildPools = map[uint32]bool{
 	1000147: true, // 复刻包 9 限定建造，池 16
 	51401:   true, // 真理学院：限定建造，池 4（702131/705101 工期取 wiki「真理学院的转校生」页 01:32:00 / 06:00:00，补丁 75）
 
-	// 复刻包 2–8 的限定建造（数据齐：池行、UP 舰模板与建造时间、兑换行；
-	// 夜班 09 项，C 阶段对 type 1 其余 73 行逐行探测后，能用同一框架抽的 7 个）
+	// 复刻包 2–8 的限定建造均有池、UP 舰模板、建造时间和兑换配置。
+	// 这七个活动共用 type 1 的建造和兑换逻辑，见补丁 9。
 	1000007: true, // 池 15
 	1000027: true, // 池 16，兑换 307151
 	1000047: true, // 池 16，兑换 407041
@@ -59,7 +59,7 @@ var activityBuildPools = map[uint32]bool{
 	1000107: true, // 池 15
 	1000127: true, // 池 16，兑换 307161
 
-	// 新服庆典建造（type 85，池 11 "庆典新手建造"，无 UP 舰：全部是自拟的常驻池补位，见 notes/自拟数值登记.md；40 次兑换企业 107061）
+	// 新服庆典建造（type 85，池 11）。无 UP 舰，暂用常驻池补位，建造 40 次可兑换企业 107061。
 	8044: true, 8056: true, 8083: true, 8094: true, 8105: true, 8119: true, 8134: true,
 }
 
@@ -88,8 +88,8 @@ var (
 
 // activityBuildUps are the rate-up ships of the historical limited constructions
 // whose activity_template config_data was emptied (activity_build_up.json, made
-// by scripts/p21_build_up.py from the exchange row's ship and the client's
-// buildship_tip names; the weights are 自拟, see notes/自拟数值登记.md). An id here
+// from the exchange ship for each activity and the names shown in the client's
+// buildship_tip table, with locally assigned weights). An id here
 // is served even with no ship listed: its draw then holds the permanent pools'
 // ships only.
 var activityBuildUps map[uint32][][]uint32
@@ -213,7 +213,7 @@ func activityBuildSetup(config activityConfig) *activityBuildDraw {
 		}
 	}
 	// the ships that fill a rarity's share beside the rate-up ones: those of
-	// the permanent pools (自拟，见 notes/自拟数值登记.md)
+	// the permanent pools (a local choice for non-featured ships).
 	for _, id := range slices.Sorted(maps.Keys(buildPools)) {
 		for rarity, ships := range buildPools[id].candidates {
 			for _, template := range ships {

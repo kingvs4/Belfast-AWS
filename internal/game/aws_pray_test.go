@@ -9,7 +9,7 @@ import (
 	"github.com/ggmolly/belfast/internal/connection"
 )
 
-// 16 (夜班修复窗口 2026-12-07): the wish pool, activity 51151 (type 55).
+// 社区修复补丁 16 (2026-12-07): the wish pool, activity 51151 (type 55).
 
 const prayActivity = 51151
 

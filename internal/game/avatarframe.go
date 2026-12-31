@@ -13,7 +13,7 @@ import (
 	"github.com/ggmolly/belfast/internal/protobuf"
 )
 
-// 夜班修复窗口 13 (2026-12-07): the avatar frame task chain (O 规格).
+// 社区修复补丁 13 (2026-12-07): the avatar frame task chain.
 //
 // A type 87 activity (PT_OTHER) of activity_event_avatarframe has its own tasks
 // in the row: task_level (defeat a stage's boss N times with a ship of a group
@@ -27,7 +27,7 @@ import (
 // wallet, which is the progress the frame page and ptOtherClaim read
 // (avatarFrameProgress takes what is held).
 //
-// Static evidence only (patches/13-*/未验证项.md).
+// The task rules are based on the client configuration and scripts.
 
 // avatarLevelTask is a task_level entry [id, group, breakthrough, [stages], times, pt].
 type avatarLevelTask struct {

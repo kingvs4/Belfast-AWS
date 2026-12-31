@@ -62,8 +62,8 @@ import (
 // paid the item 65562 into the bag; it is paid as the resource now. award_display
 // lists it as the item 65562, which is how the stage's rows are recognised.
 //
-// Still self-made, logged in notes\自拟数值登记.md: the counts of the other items
-// award_display shows (the page names none of them): each is paid "type" times.
+// The remaining quantities are estimates. For the other items that
+// award_display lists without counts, the server uses "type" as the quantity.
 // 9006's meaning is read from the task fields and the page's texts.
 
 const (

@@ -8,7 +8,7 @@ import (
 	"github.com/ggmolly/belfast/internal/db"
 )
 
-// 补丁 107 (2026-12-12): what D164 left out of leavePlayRoom, and the end
+// 补丁 107 (2026-12-12). Test leavePlayRoom during matchmaking and at the end
 // of a game: a table being accepted (playReady) falls apart with a
 // cooldown for the leaver and no points (breakTable); a game being loaded
 // (playLoading) starts once the others loaded, the leaver delegated and

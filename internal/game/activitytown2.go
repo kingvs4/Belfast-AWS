@@ -42,7 +42,7 @@ import (
 //     got (drop.lua, virtual_type 103); any other 103 item of the town is
 //     元宝. Cmd 1 does nothing on the client.
 //
-// What the server decides (推断, D: 自拟数值登记 补丁 98):
+// Inferred server rules for patch 98.
 //   - a pile taken is capped by what the warehouse still holds, the rest is
 //     lost (the page refuses to send once it is full).
 //   - an upgrade loses the workplace's pile (OnUpgradePlace only restarts it).

@@ -9,7 +9,7 @@ import (
 	"github.com/ggmolly/belfast/internal/protobuf"
 )
 
-// 补丁 37 (2026-12-07, 下一窗): ACTIVITY_TYPE_DAILY_STAGE_BONUS (126, 50030),
+// 补丁 37 (2026-12-07): ACTIVITY_TYPE_DAILY_STAGE_BONUS (126, 50030),
 // the daily challenge "限时up奖励".
 //
 // Client, static (DailyLevelScene, DailyLevelMediator, DailyLevelPage,
@@ -23,7 +23,7 @@ import (
 // What the text does not say is how often (each clear, once a day...): this
 // gives it with every clear that gives rewards (a win, and each attempt of a
 // quick battle), the plainest reading of an extra reward shown on the
-// challenge. Logged in notes\自拟数值登记.md. A box that the client shows as
+// challenge. A box that the client shows as
 // "unknown part / book / box" (54016, 54006, 54034) is drawn like the stage's
 // own drops (resolveContent).
 

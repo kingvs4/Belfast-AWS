@@ -35,7 +35,7 @@ import (
 //     slot -> ship), 4 takes the slots' bubbles (arg_list, number the new start
 //     of each), 5 settles the gold (number[2] the time).
 //
-// What the server decides (推断, D: 自拟数值登记 补丁 97):
+// Inferred server rules for patch 97.
 //   - a level's gold / exp are what leaving it needs (CanUpgradeTown, the max
 //     level's are 0); OnUpgradeTown as decompiled takes the new level's gold,
 //     taken as the decompiler's reordering.

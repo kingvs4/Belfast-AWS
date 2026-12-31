@@ -189,8 +189,8 @@ func (game *Game) fireworkOperation(client *connection.Client, config activityCo
 
 // fireworkChapterStars is the wiki's 飞彩之星掉落 of a main line chapter:
 // 第三章 70 ... 第十五章 190 (ten more a chapter), none elsewhere. The page says
-// "第3章及之后的主线关卡" with no mode: hard (10301...) gives the same, a GUESS
-// (notes\自拟数值登记.md). 301... normal, 10301... hard (puzzleConnectMainChapter).
+// "第3章及之后的主线关卡" without specifying a mode. Hard mode uses the same drops by assumption.
+// The IDs start at 301 for normal and 10301 for hard (puzzleConnectMainChapter).
 func fireworkChapterStars(chapter uint32) uint32 {
 	var n uint32
 	switch {
@@ -231,7 +231,7 @@ func (tx *Tx) fireworkDrops(drops []*protobuf.DROPINFO, chapter uint32, now time
 // 飞彩迎新春): "通关 第3章及之后的主线关卡、限时特别演习 可获得「飞彩之星」",
 // 飞彩之星掉落 简单 20、普通 25、困难 30、EX (empty). No table links the
 // fireworks (5186) to its 演习 (5178): any running firework activity gives
-// them, the same as fireworkDrops (a GUESS, notes\自拟数值登记.md).
+// them, following the same assumption as fireworkDrops.
 var fireworkActBossStars = []uint32{20, 25, 30}
 
 // fireworkActBossDrops adds the 飞彩之星 of a won boss battle normal stage

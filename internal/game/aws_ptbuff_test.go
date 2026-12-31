@@ -9,7 +9,7 @@ import (
 	"github.com/ggmolly/belfast/internal/gamedata"
 )
 
-// 14 (夜班修复窗口 2026-12-07): type 74 PT pages. Activity 802 earns resource
+// 社区修复补丁 14 (2026-12-07): type 74 PT pages. Activity 802 earns resource
 // 3001 (synchronize_ark); targets 100, 300, ...
 
 const ptbActivity = 802

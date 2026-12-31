@@ -10,7 +10,7 @@ import (
 	"github.com/ggmolly/belfast/internal/gamedata"
 )
 
-// 17 (夜班修复窗口 2026-12-07): the manual sign-in (type 109), 5082:
+// 社区修复补丁 17 (2026-12-07): the manual sign-in (type 109), 5082:
 // drops [2,54016,5] [2,54051,1] [2,54006,3].
 
 const msActivity = 5082

@@ -13,7 +13,7 @@ import (
 	"github.com/ggmolly/belfast/internal/protobuf"
 )
 
-// 夜班修复窗口 22 (2026-12-07): the PT ranking (ACTIVITY_TYPE_PT_RANK, 16) and
+// 社区修复补丁 22 (2026-12-07): the PT ranking (ACTIVITY_TYPE_PT_RANK, 16) and
 // boss ranking (ACTIVITY_TYPE_BOSS_RANK, 46) activities.
 //
 // Client, static: PlayerResChangeCommand adds every gain of the activity's

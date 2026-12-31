@@ -27,8 +27,8 @@ import (
 // table the client has no content for, so the displayed reward is what is
 // given. The PT itself comes from the task activity of the series (5094,
 // whose tasks give 59507) into the wallet, which is data1.
-// Logged in notes\自拟数值登记.md: nothing, every number is the client's;
-// that the reward given is reward_display (not reward_drop's table) is read.
+// The quantities come from the client. The server uses reward_display
+// as the source of the reward.
 
 const (
 	activityTypeTrain = 107

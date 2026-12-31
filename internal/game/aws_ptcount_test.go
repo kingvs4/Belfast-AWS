@@ -13,7 +13,7 @@ import (
 	"github.com/ggmolly/belfast/internal/protobuf"
 )
 
-// 24 (夜班修复窗口 2026-12-07): the type 74 PT pages counting sinkings (3), wins
+// 社区修复补丁 24 (2026-12-07): the type 74 PT pages counting sinkings (3), wins
 // (4) and return skins bought (5), activityptcount.go.
 
 const (

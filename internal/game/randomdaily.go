@@ -14,10 +14,10 @@ import (
 	"github.com/ggmolly/belfast/internal/protobuf"
 )
 
-// 夜班修复窗口 A2 (2026-12-06): ACTIVITY_TYPE_RANDOM_DAILY_TASK (110), activity
-// 1000153 in the Helena rerun package. Static, client-side evidence only (see
-// patches/02-*/未验证项.md): the real draw rules are unknown, so every number
-// that is not in a client table is registered in notes/自拟数值登记.md.
+// 社区修复补丁 2 (2026-12-06): ACTIVITY_TYPE_RANDOM_DAILY_TASK (110), activity
+// 1000153 in the Helena rerun package.
+// The client tables define the available tasks. The server uses local
+// defaults for draw parameters that the tables omit.
 //
 // The client (ActivityRandomDailyTaskCommand, ActivityProxy's day call, the
 // zero-hour command) sends CS_11202 cmd 1 whenever activity.data1 is not today

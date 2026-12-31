@@ -9,9 +9,9 @@ import (
 	"github.com/ggmolly/belfast/internal/protobuf"
 )
 
-// 补丁 57 (2026-12-09): rows CN's tables lack and the TW server tables have
-// (D064): the 70 chapters of the ten event main pages, and three of the four
-// goods 5138's shop names without a row.
+// 补丁 57 (2026-12-09). Compare CN and TW data. Only TW has rows for
+// 70 chapters across ten event pages and three of the four shop items
+// listed by shop 5138.
 
 var twMainPages = []uint32{5287, 5288, 5374, 5375, 5427, 5428, 5597, 5598, 5641, 5642}
 

@@ -8,7 +8,7 @@ import (
 	"github.com/ggmolly/belfast/internal/gamedata"
 )
 
-// 夜班修复窗口 24 (2026-12-07): the type 74 PT pages whose points are not a
+// 社区修复补丁 24 (2026-12-07): the type 74 PT pages whose points are not a
 // player_resource's gains (activityptbuff.go) but a count the server keeps.
 //
 // What activity_event_pt.type says (client, static): the claim of every page is

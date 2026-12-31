@@ -14,7 +14,7 @@ import (
 	"github.com/ggmolly/belfast/internal/protobuf"
 )
 
-// 29 (夜班修复窗口 2026-12-07): 51402 BossRush, the normal series 7001 / 7002 / 7003.
+// 社区修复补丁 29 (2026-12-07): 51402 BossRush, the normal series 7001 / 7002 / 7003.
 
 const (
 	brActivity = 51402

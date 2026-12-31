@@ -12,7 +12,7 @@ import (
 	"github.com/ggmolly/belfast/internal/protobuf"
 )
 
-// 补丁 39 (2026-12-07, 下一窗): ACTIVITY_TYPE_TIMES_FAKE_PACKAGE (142, 51061,
+// 补丁 39 (2026-12-07): ACTIVITY_TYPE_TIMES_FAKE_PACKAGE (142, 51061,
 // "方案舰换装礼盒·I"), the random skin pack of the skin shop.
 //
 // Client, static (GiftActCommodity, NewShopMainMediator:OpenGiftActLayer,
@@ -24,11 +24,11 @@ import (
 //   limit_count): at most limit_count (3) times, and never more than the skins
 //   still missing (hasNonLimitSkin: a timed skin is not owned);
 //   the text: "若前两次未获得特殊换装，第三次必定获得；若已获得特殊换装，后续将获得其他静态换装".
-// Wiki (2026-07-09 港区改建, notes\wiki-补查-20261207.md C): "购买后可随机获得
+// Wiki (2026-07-09 港区改建) "购买后可随机获得
 // 以下一件未获得的角色换装，购买该礼包三次内至少有一次可获得动态立绘换装"; no
-// probability per skin. So the draw is one skin the commander does not own for
-// good, every such skin as likely (登记在自拟数值登记), the special one when
-// it is the last purchase and the commander still lacks it.
+// probability per skin is listed. The server assumes equal odds among
+// skins the commander has yet to own permanently. The last purchase guarantees
+// the special skin if the commander still lacks it.
 
 const (
 	activityTypeTimesFakePackage = 142

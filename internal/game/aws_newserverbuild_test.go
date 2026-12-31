@@ -8,7 +8,7 @@ import (
 	"github.com/ggmolly/belfast/internal/db"
 )
 
-// 20 (夜班修复窗口 2026-12-07): the new server construction (type 85): pool 11
+// 社区修复补丁 20 (2026-12-07): the new server construction (type 85): pool 11
 // "庆典新手建造" (1500 gold + 1 cube, 7/12/51/30%), no rate-up ship; 40 builds
 // exchange for 107061 once. Rows 8044 8056 8083 8094 8105 8119 8134.
 

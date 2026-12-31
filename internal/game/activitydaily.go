@@ -13,7 +13,7 @@ import (
 	"github.com/ggmolly/belfast/internal/protobuf"
 )
 
-// 30 (接手窗 2026-12-07): the daily tasks of a task activity start over at
+// 补丁 30 (2026-12-07): the daily tasks of a task activity start over at
 // every server midnight. Activity 51405 (BossRush Veritas Academy's task
 // page, activity type 13) lists three of them (29208 build ships, 29209 win
 // battles, 29210 clear a hard main stage; task type 36), but its rows in
@@ -24,7 +24,7 @@ import (
 // type 36 tasks too (1111-1113 and 970001 run by timer, the stop ones of
 // the other rerun packs), and rolling them would change what the baseline
 // does. Add an id to the set to roll another one. 1000145 (Capsule Rerun 9,
-// always) is in it since 31: the user says its daily tasks refresh daily.
+// always) has used the same daily reset since patch 31.
 var dailyTaskActivities = map[uint32]bool{51405: true, 1000145: true}
 
 // dailyActivityTaskIDs are the type 36 tasks of a rolled activity, none for

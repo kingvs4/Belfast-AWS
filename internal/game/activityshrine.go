@@ -14,7 +14,7 @@ import (
 	"github.com/ggmolly/belfast/internal/protobuf"
 )
 
-// 补丁 90 (2026-12-11, D142 队列第 3 项): ACTIVITY_TYPE_SHRINE (63), the New
+// 补丁 90 (2026-12-11): ACTIVITY_TYPE_SHRINE (63), the New
 // Year shrine pages 5142 (NewYearShrinePage2024), 5720 (NewYearShrinePage2025)
 // and 50298 (WinterFestival2025ShrinePage).
 //

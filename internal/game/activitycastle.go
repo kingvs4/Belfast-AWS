@@ -34,8 +34,8 @@ import (
 // bad end in a room of its own) as: after an act's main story, a success leads
 // to its good end, a failure to its bad end, and from a bad end you roll again;
 // the good end is followed by the next act's main story. The d100 is uniform
-// (the character cards the page rolls only show on the client). Logged in
-// notes\自拟数值登记.md.
+// in this implementation. The client displays the character cards
+// independently of the server roll.
 
 const (
 	activityTypeCastle = 106

@@ -12,7 +12,7 @@ import (
 	"github.com/ggmolly/belfast/internal/protobuf"
 )
 
-// 夜班修复窗口 16 (2026-12-07): ACTIVITY_TYPE_BUILDSHIP_PRAY (55), the wish
+// 社区修复补丁 16 (2026-12-07): ACTIVITY_TYPE_BUILDSHIP_PRAY (55), the wish
 // pool of activity 51151 (ActivityConst.ACTIVITY_PRAY_POOL, sharecfg
 // activity_const).
 //
@@ -31,8 +31,8 @@ import (
 // chance of a chosen ship by its rarity as images; activity_ship_create's
 // ratio_display has one number per rarity from 2 up (4 for the light pool, 5
 // for the others, the last 120 = the 1.2% of the one ultra rare share): it is
-// read as the chance of a chosen ship of that rarity, in 1/10000 (自拟:
-// see notes/自拟数值登记.md).
+// read as the chance of a chosen ship of that rarity, in units of 1/10000.
+// This scale is inferred from the displayed ultra rare rate.
 
 const activityTypeBuildPray = 55
 

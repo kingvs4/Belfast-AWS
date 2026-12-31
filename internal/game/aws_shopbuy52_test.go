@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// 33 (接手窗 2026-12-07): task 29211 of activity 51405, "buy 20 of the
+// 补丁 33 (2026-12-07): task 29211 of activity 51405, "buy 20 of the
 // appearance box 30390 at the supply shop" (task sub type 52, item 30390 =
 // shop_template 31916, genre shopping_street).
 
@@ -14,7 +14,7 @@ func TestShopBuyCountsTheBoxTowardTask29211(t *testing.T) {
 	game, player, _ := fullManualFixture(t)
 	ctx := context.Background()
 	// the street's stock is the captured one; 31916 isn't in it, which is why
-	// the box can't be bought today (see D038). Put it in for this test.
+	// the box is normally unavailable. Add it to the stock for this test.
 	original := shopTemplate
 	box, boxOK := original[31916]
 	other, otherOK := original[31022]

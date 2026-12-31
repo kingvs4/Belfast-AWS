@@ -38,7 +38,7 @@ import (
 // The game itself runs in the client. Nothing it sends can be checked but the
 // order and the day.
 //
-// Not stated by the page (logged in notes\自拟数值登记.md): how many 外观装备箱
+// The page omits several quantities, including how many 外观装备箱
 // the extra stage gives (1), how many 温泉青行灯 the 9.20 round gives (the cell
 // has no number: 1). Read, not stated: the generic names of the wiki's items:
 // 未知教材T3 / 科技箱T4 / 未知改造图纸T3 use IDs 54006 / 54034 / 54051.
@@ -72,8 +72,8 @@ const (
 
 type zumaDrop struct{ kind, id, number uint32 }
 
-// zumaGroups are the drop groups config_data names (900599-900610, the ones of
-// the server's own: no table has them, see notes\掉落编号-到底有没有-20261210.md).
+// zumaGroups maps the drop IDs in config_data (900599–900610).
+// The server supplies the contents missing from the client tables.
 var zumaGroups = map[uint32][]zumaDrop{
 	900599: {{dropTypeResource, zumaPTResource, 150}, {dropTypeVItem, zumaItemUnknownBook, 1}, {dropTypeVItem, zumaItemHotSpringCard, 1}},      // 9.14
 	900600: {{dropTypeResource, zumaPTResource, 150}, {dropTypeItem, zumaItemCurry, 5}},                                                        // 9.15

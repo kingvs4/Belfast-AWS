@@ -15,7 +15,7 @@ import (
 	"github.com/ggmolly/belfast/internal/protobuf"
 )
 
-// 补丁 36 (2026-12-07, 下一窗): the skin discount coupon activities,
+// 补丁 36 (2026-12-07): the skin discount coupon activities,
 // ACTIVITY_TYPE_SKIN_COUPON_COUNTING (124, the "return skin" login page) and
 // ACTIVITY_TYPE_SKIN_COUPON (68, the coupon itself).
 //

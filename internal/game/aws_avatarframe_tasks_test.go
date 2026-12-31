@@ -11,7 +11,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// 13 (夜班修复窗口 2026-12-07): the avatar frame task chain. Activity 4903 is
+// 社区修复补丁 13 (2026-12-07): the avatar frame task chain. Activity 4903 is
 // config_id 10 (frame 315, pt 59462, target 3400).
 
 const afActivity = 4903

@@ -165,7 +165,7 @@ func (game *Game) puzzleConnectOperation(client *connection.Client, config activ
 // list none, so they give none, nor does another event's stage. The crumbs'
 // text says "通过通关活动及第三章及以后关卡可获得": the main line chapters from the
 // third (normal and hard) still give puzzleConnectCrumbs, the page naming no
-// number: SELF-MADE (自拟, notes/自拟数值登记.md).
+// number. The server uses a provisional amount of 20.
 const puzzleConnectCrumbs = 20
 
 // puzzleConnectStageCrumbs are the wiki's crumbs of the event's stages.

@@ -8,7 +8,7 @@ import (
 	"github.com/ggmolly/belfast/internal/db"
 )
 
-// 补丁 40 (2026-12-07, 下一窗): ACTIVITY_TYPE_LOGIN_RECORD (141, 998001), the
+// 补丁 40 (2026-12-07): ACTIVITY_TYPE_LOGIN_RECORD (141, 998001), the
 // month sign-in page's running count of sign-ins.
 //
 // Client, static (ActivityOperationCommand, MonthSignPage:UpdateLoginInfo):

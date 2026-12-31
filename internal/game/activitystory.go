@@ -2,7 +2,7 @@ package game
 
 import "time"
 
-// 32 (接手窗 2026-12-07): the story tasks of the task activities (task
+// 补丁 32 (2026-12-07): the story tasks of the task activities (task
 // sub type 1005, "finish the story mode": target_id lists the story ids,
 // target_num how many of them). The client plays a story with
 // pg.NewStoryMgr:Play, which sends CS_11017 (UpdateStoryCommand) once per

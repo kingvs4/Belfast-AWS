@@ -8,7 +8,7 @@ import (
 	"github.com/ggmolly/belfast/internal/db"
 )
 
-// A1 (夜班修复窗口 2026-12-06): activity_event_avatarframe now carries config_id
+// 社区修复补丁 1 (2026-12-06): activity_event_avatarframe now carries config_id
 // 10-37 and 39-41 (client sharecfg values), so every type 87 activity in
 // activity_template has a frame row. Data-only change; these tests pin it.
 

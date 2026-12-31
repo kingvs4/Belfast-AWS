@@ -10,9 +10,9 @@ import (
 	"github.com/ggmolly/belfast/internal/db"
 )
 
-// A3 (夜班修复窗口 2026-12-06): activity 1000147, limited construction (type 1,
+// 社区修复补丁 3 (2026-12-06): activity 1000147, limited construction (type 1,
 // pool 16). Static evidence only; the probabilities are those the pool page
-// shows, the ships beside the rate-up ones are 自拟 (notes/自拟数值登记.md).
+// shows. The choice of non-featured ships is a local assumption.
 
 const abActivity = 1000147
 

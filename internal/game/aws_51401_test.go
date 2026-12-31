@@ -9,7 +9,7 @@ import (
 	"github.com/ggmolly/belfast/internal/db"
 )
 
-// A3c (夜班修复窗口 2026-12-06): activity 51401, 真理学院 limited construction
+// 社区修复补丁 5 (2026-12-06): activity 51401, 真理学院 limited construction
 // (type 1, pool 4). Same machinery as 1000147; the data it needed (the two
 // ships' groups and build times) is in this change. Static evidence only.
 

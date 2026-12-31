@@ -63,7 +63,7 @@ func TestHolidayVillaData(t *testing.T) {
 	if _, items, ok := materialSetTask(taskConfigs[villaExchange]); !ok || len(items) != 3 {
 		t.Fatalf("23725 %v %v", items, ok)
 	}
-	// every 1007 task served is a holiday villa's; the BUFF pages' are left out (D142)
+	// Only holiday villa tasks use subtype 1007 here. BUFF tasks are excluded.
 	served := 0
 	for id, config := range taskConfigs {
 		if act, _, ok := materialSetTask(config); ok {

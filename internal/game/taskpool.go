@@ -13,7 +13,7 @@ import (
 	"github.com/ggmolly/belfast/internal/protobuf"
 )
 
-// 夜班修复窗口 19 (2026-12-07): ACTIVITY_TYPE_TASK_POOL (86), the skin story
+// 社区修复补丁 19 (2026-12-07): ACTIVITY_TYPE_TASK_POOL (86), the skin story
 // pages ("SkinMagazinePage*", "SkinGuide*Page", the voting reward pages):
 // config_data lists the activity's tasks, config_id how many unlock each day.
 //

@@ -9,7 +9,7 @@ import (
 	"github.com/ggmolly/belfast/internal/db"
 )
 
-// C (夜班修复窗口 2026-12-07): every type 1 activity in activityBuildPools must be
+// 社区修复补丁 9 (2026-12-07): every type 1 activity in activityBuildPools must be
 // drawable with the data in the data dir, and an exchange row it has must name a
 // ship that can be given. A new whitelist entry that lacks data fails here
 // instead of reaching a player as a refused build.
